@@ -17,6 +17,8 @@
   const rows = new Map();
   let busy = false;
   let consentVersion = null;
+  // 공개 배포 주소에서는 실제 개인 서류를 올리지 않도록 알린다(로컬 실행에서는 숨김).
+  document.getElementById("demo-notice").hidden = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
   function getToken() {
     // Only this history entry can resume the same link after a reload.

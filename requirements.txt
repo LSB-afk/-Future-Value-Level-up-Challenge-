@@ -1,0 +1,3 @@
+# Azure App Service 배포용. 서버 자체는 표준 라이브러리만 쓰고, 아래 둘만 추가로 필요하다.
+pymupdf==2.2        # 등기부·납세증명서 PDF 판독
+anthropic==2.14.0   # AI 상담 (ANTHROPIC_API_KEY가 있을 때만 사용)

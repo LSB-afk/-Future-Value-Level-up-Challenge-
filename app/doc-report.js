@@ -20,6 +20,9 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
     return states.get(key);
   };
   const request = () => store.get(report() + ".documentRequest", null);
+  // 공개 배포 주소에서만 보이는 안내. 로컬 실행에서는 빈 문자열이다.
+  const demoNotice = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? ""
+    : '<p class="fh-status">시연용 서버예요. 실제 개인 서류는 올리지 말고 예시 서류로만 시험해 주세요.</p>';
 
   async function post(path, payload) {
     const response = await fetch("/api/" + path, {
@@ -99,6 +102,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
         <button class="fh-btn primary" type="submit" ${busy}>선택한 등기부 유료 열람</button></form>` : ""}
       <form data-intake-form="upload" class="fh-form"><label class="fh-field"><span>보유한 등기부 PDF (최대 4MB)</span>
         <input type="file" name="pdf" accept="application/pdf,.pdf" required></label>
+        ${demoNotice}
         <button class="fh-btn" type="submit" ${busy}>PDF에서 등기부 읽기</button></form>
       ${result ? `<article class="fh-item">
         <strong>${s.review ? "가져온 등기부 확인" : "반영한 등기부 근거"}</strong>
@@ -356,7 +360,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       ${kind === "building" ? buildingLookup() : "<p>확인·설명서에서 매물 주소와 작성일을 대조해요. 중개업 등록 상태와 공제 유효기간은 따로 확인해야 해요.</p>"}
       <form class="fh-form" data-intake-form="check-pdf" data-kind="${kind}"><label class="fh-field">
         <span>${label} PDF (최대 4MB)</span><input type="file" name="pdf" required accept=".pdf,application/pdf"></label>
-        <p class="fh-sub">텍스트가 포함된 PDF에서 원문 근거를 찾아요.</p>
+        <p class="fh-sub">텍스트가 포함된 PDF에서 원문 근거를 찾아요.</p>${demoNotice}
         <button type="submit" class="fh-btn" ${s.busy ? "disabled" : ""}>PDF 원문 대조</button></form>${display}
       ${eligibleIndex >= 0 ? `<form class="fh-form" data-intake-form="resolve-violation">
         <label class="fh-inline"><input type="checkbox" name="consent" required>같은 범위의 대장에서 기존 위반 표기와 최신 ‘해당 없음’ 표기를 직접 대조했습니다.</label>
