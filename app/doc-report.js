@@ -169,6 +169,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
         return `<article class="fh-item"><div class="fh-row"><strong>${esc(kinds[kind])}</strong>
           <span class="src-chip">${doc ? esc(labels[doc.status] || doc.status) : s.submitted ? "제출 대기" : "접수 상태 조회 필요"}</span></div>
           ${doc ? `<p>${doc.addressStatus === "taxpayer_address" ? "납세자 주소 · 매물 주소와 별도" : doc.addressStatus === "whole_building" ? "건물 전체 주소 일치" : doc.addressMatched ? "대상 주소 일치" : "대상 주소 미확인"} · 발급일 ${esc(doc.issuedAt || "미확인")}${doc.expiresOn ? " · 유효기간 " + esc(doc.expiresOn) : ""}</p>
+            <p class="fh-sub">${doc.consentAt ? `집주인 제출 동의 · ${esc(new Date(doc.consentAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" }))} · 문안 버전 ${esc(doc.consentVersion || "미확인")}` : "집주인 제출 동의 기록 없음 (동의 절차 도입 전 제출)"}</p>
             ${kind === "fixedDate" ? `<p>${esc(documentLabel(doc))} · 선순위 보증금 합계 <strong>${esc(amountLabel(doc.amount10k))}</strong></p>` : ""}
             ${(doc.issues || []).map(issue => `<p class="fh-sub">${esc(issue)}</p>`).join("")}
             ${(doc.notes || []).map(note => `<p class="fh-sub">${esc(note)}</p>`).join("")}
