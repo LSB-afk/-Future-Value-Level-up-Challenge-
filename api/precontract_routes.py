@@ -24,7 +24,7 @@ def private_api(path):
 def accepts_json(handler):
     # A cross-site HTML form must never be able to submit a file or trigger a fee.
     if handler.headers.get_content_type() != "application/json":
-        handler.send_json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"ok": False, "error": "JSON 요청이 필요합니다."})
+        handler.send_json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"ok": False, "error": "JSON 요청 필요"})
         return False
     origin = handler.headers.get("Origin")
     valid_origin = True
@@ -35,7 +35,7 @@ def accepts_json(handler):
         except ValueError:
             valid_origin = False
     if not valid_origin or handler.headers.get("Sec-Fetch-Site") == "cross-site":
-        handler.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "핏홈 화면에서 다시 요청해 주세요."})
+        handler.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "핏홈 화면에서 재요청 필요"})
         return False
     return True
 
@@ -43,13 +43,13 @@ def accepts_json(handler):
 def read_pdf(payload):
     encoded = payload.get("fileBase64")
     if not isinstance(encoded, str) or len(encoded) > ((MAX_PDF_BYTES + 2) // 3) * 4:
-        raise ValueError("4MB 이하 PDF 파일을 선택해 주세요.")
+        raise ValueError("4MB 이하 PDF 파일 선택 필요")
     try:
         pdf = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError) as exc:
-        raise ValueError("PDF 파일을 읽을 수 없습니다.") from exc
+        raise ValueError("PDF 파일 판독 불가") from exc
     if len(pdf) > MAX_PDF_BYTES or not pdf.startswith(b"%PDF-"):
-        raise ValueError("4MB 이하 PDF 파일을 선택해 주세요.")
+        raise ValueError("4MB 이하 PDF 파일 선택 필요")
     return pdf
 
 
@@ -113,7 +113,7 @@ def handle_post(handler, path):
         elif path in {"/api/identity/status", "/api/identity/start", "/api/identity/confirm"}:
             from identity_verification import identity_status, start_verification, confirm_verification
             if not _provider_access(handler, "FITHOME_IDENTITY_GATEWAY_TOKEN", "X-FitHome-Identity-Gateway"):
-                reason = "이 서버에는 본인확인기관이 연결되어 있지 않습니다."
+                reason = "이 서버에 본인확인기관 미연결"
                 if path != "/api/identity/status":
                     handler.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": reason})
                     return
@@ -126,7 +126,7 @@ def handle_post(handler, path):
             result = _with_registry_evidence(read_registry_pdf(payload.get("address", ""), read_pdf(payload)))
         elif path in {"/api/registry/status", "/api/registry/search", "/api/registry/fetch"}:
             if not _provider_access(handler, "FITHOME_REGISTRY_GATEWAY_TOKEN", "X-FitHome-Gateway"):
-                reason = "이 서버에서 유료 등기 조회를 사용할 수 없습니다. 등기 PDF를 제출할 수 있습니다."
+                reason = "이 서버에서 유료 등기 조회 사용 불가. 등기 PDF 제출 가능"
                 if path != "/api/registry/status":
                     handler.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": reason})
                     return
@@ -143,7 +143,7 @@ def handle_post(handler, path):
                                                                 confirm_charge=payload.get("confirmCharge") is True,
                                                                 idempotency_key=key))
         else:
-            handler.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "지원하지 않는 서류 요청입니다."})
+            handler.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "미지원 서류 요청"})
             return
         handler.send_json(HTTPStatus.OK, {"ok": True, **result})
     except DocumentRequestError as exc:
@@ -151,10 +151,10 @@ def handle_post(handler, path):
     except RegistryError as exc:
         handler.send_json(exc.http_status, {"ok": False, "error": str(exc)})
     except (ValueError, TypeError, RecursionError):
-        handler.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "주소와 파일 형식을 확인해 주세요."})
+        handler.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "주소·파일 형식 확인 필요"})
     except (BrokenPipeError, ConnectionResetError):
         return
     except Exception:
         # Token, document text and provider payloads must not be exposed in diagnostics.
         handler.send_json(HTTPStatus.INTERNAL_SERVER_ERROR,
-                          {"ok": False, "error": "서류를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."})
+                          {"ok": False, "error": "서류 처리 실패 · 잠시 후 재시도"})

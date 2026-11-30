@@ -29,7 +29,7 @@
     });
     const data = await response.json();
     if (!response.ok || data.ok === false) {
-      const error = new Error(data.error || "본인인증 상태를 확인하지 못했어요.");
+      const error = new Error(data.error || "본인인증 상태 조회 실패");
       error.status = response.status;
       throw error;
     }
@@ -46,7 +46,7 @@
       script.onload = () => window.PortOne?.requestIdentityVerification ? resolve(window.PortOne) : script.onerror();
       script.onerror = () => {
         script.remove(); sdkPromise = null;
-        reject(new Error("인증창을 불러오지 못했어요. 인터넷 연결을 확인해 주세요."));
+        reject(new Error("인증창 로드 실패 · 인터넷 연결 확인 필요"));
       };
       document.head.append(script);
     });
@@ -73,7 +73,7 @@
     const message = document.createElement("p");
     message.className = "fh-sub";
     message.setAttribute("role", "status");
-    message.textContent = state.error || info?.reason || statusLabel[status] || "인증 연결 상태를 확인하고 있어요.";
+    message.textContent = state.error || info?.reason || statusLabel[status] || "인증 연결 상태 확인 중";
     if (status === "verified" && info.verifiedAt) message.textContent += " · " + new Date(info.verifiedAt).toLocaleString("ko-KR");
     host.replaceChildren(title, message);
     const addButton = (label, action) => {
@@ -86,7 +86,7 @@
     if (info?.available && status !== "verified") {
       const note = document.createElement("p");
       note.className = "fh-sub";
-      note.textContent = "포트원 인증창에서 본인이 직접 인증합니다. 이 매물에는 인증 완료 여부와 시각만 표시해요.";
+      note.textContent = "포트원 인증창에서 본인 직접 인증 · 이 매물에는 인증 완료 여부·시각만 표시";
       host.append(note);
       if (!state.receipt || !window.PortOne) addButton("동의하고 인증 준비", prepare);
       if (state.receipt && window.PortOne) addButton("본인인증 창 열기", launch);
@@ -107,7 +107,7 @@
     try { await action(state); }
     catch (error) {
       if (error.status === 404 || error.status === 409) forget(state);
-      state.error = error.message || "인증을 다시 확인해 주세요.";
+      state.error = error.message || "인증 재확인 필요";
     } finally { state.busy = false; paint(state); }
   }
 
@@ -144,7 +144,7 @@
       sessionStorage.setItem(receiptKey(state.scope), JSON.stringify(state.receipt));
       setExpiry(state);
     } else {
-      state.error = "인증 기관에서 완료 결과를 아직 받지 못했어요. 인증 후 결과를 다시 확인하세요.";
+      state.error = "인증 기관 완료 결과 미수신 · 인증 후 결과 재확인 필요";
     }
   }
 
@@ -152,7 +152,7 @@
     const sdk = state.receipt?.sdk;
     if (!sdk) { await check(state); return; }
     const context = window.FitHomeReport?.identityReturnContext?.();
-    if (!context) throw new Error("매물 리포트를 다시 열어 인증을 시작해 주세요.");
+    if (!context) throw new Error("매물 리포트 재열기 후 인증 시작 필요");
     sessionStorage.setItem(returnKey, JSON.stringify({ context, scope: state.scope,
       id: sdk.identityVerificationId, expiresAt: state.info.expiresAt }));
     const url = new URL(location.pathname, location.origin);
@@ -161,7 +161,7 @@
     if (!response) return;  // Mobile redirect completes on a new load.
     sessionStorage.removeItem(returnKey);
     if (response.code !== undefined || response.identityVerificationId !== sdk.identityVerificationId) {
-      throw new Error("인증창에서 본인인증이 완료되지 않았어요.");
+      throw new Error("인증창 본인인증 미완료");
     }
     await confirm(state);
   }
@@ -194,7 +194,7 @@
     if (state.receipt && saved.id === callbackId && !cancelled) {
       await run(state, confirm);
     } else {
-      state.error = "인증창에서 본인인증이 완료되지 않았어요.";
+      state.error = "인증창 본인인증 미완료";
     }
     const message = state.error;
     await window.FitHomeReport?.resumeIdentity?.(saved.context);

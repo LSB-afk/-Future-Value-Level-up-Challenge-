@@ -739,13 +739,13 @@ def fetch_public_price(apartment: dict[str, Any]) -> tuple[dict[str, Any] | None
 def status_base(configured: bool, lawd_code: str, label: str) -> dict[str, Any]:
     if not configured:
         mode = "not_configured"
-        note = f"{label} API 키가 환경변수에 없어 추정값을 사용합니다."
+        note = f"{label} API 키 환경변수 없음 → 추정값 사용"
     elif not lawd_code:
         mode = "missing_lawd_code"
         note = "법정동 코드 매핑이 없어 live 조회를 건너뜁니다."
     else:
         mode = "configured"
-        note = "API 키와 법정동 코드가 있어 live 조회를 시도할 수 있습니다."
+        note = "API 키·법정동 코드 보유 → live 조회 시도 가능"
     return {"configured": configured, "lawdCode": lawd_code, "mode": mode, "recordCount": 0, "note": note}
 
 
@@ -764,9 +764,9 @@ def enrich_market_from_live(apartment: dict[str, Any], fallback_market: dict[str
             "configured": bool(public_price_key),
             "mode": "requires_pnu_mapping" if public_price_key else "not_configured",
             "recordCount": 0,
-            "note": "공동주택 공시가격은 PNU/공시가격 식별자 매핑 후 live 보정합니다."
+            "note": "공동주택 공시가격은 PNU/공시가격 식별자 매핑 후 live 보정"
             if public_price_key
-            else "공시가격 API 키가 없어 생활권 기반 추정값을 사용합니다.",
+            else "공시가격 API 키 없음 → 생활권 기반 추정값 사용",
         },
     }
 
@@ -806,9 +806,9 @@ def enrich_market_from_live(apartment: dict[str, Any], fallback_market: dict[str
                 "error": trade_error,
                 # 실패한 달·페이지 상한에 걸린 달이 있어 12개월 전체를 다 받지 못했다(건수·중앙값이 덜 모였을 수 있음).
                 "incomplete": trade_incomplete,
-                "note": "단지명/주소 매칭 실거래가를 상세 가격에 반영했습니다." if trade_records
+                "note": "단지명/주소 매칭 실거래가를 상세 가격에 반영" if trade_records
                 else f"국토교통부 매매 실거래 API 오류로 실거래가를 확인하지 못해 추정값을 씁니다({trade_error})." if trade_error
-                else "최근 12개월 내 단지명/주소 매칭 매매 실거래가가 없습니다.",
+                else "최근 12개월 내 단지명/주소 매칭 매매 실거래가 없음",
             }
         )
         recent = latest(trade_records, bucket) or latest(trade_records)
@@ -828,9 +828,9 @@ def enrich_market_from_live(apartment: dict[str, Any], fallback_market: dict[str
                 "recordCount": len(rent_records),
                 "error": rent_error,
                 "incomplete": rent_incomplete,
-                "note": "단지명/주소 매칭 전월세 실거래가를 상세 가격에 반영했습니다." if rent_records
+                "note": "단지명/주소 매칭 전월세 실거래가를 상세 가격에 반영" if rent_records
                 else f"국토교통부 전월세 실거래 API 오류로 실거래가를 확인하지 못해 추정값을 씁니다({rent_error})." if rent_error
-                else "최근 12개월 내 단지명/주소 매칭 전월세 실거래가가 없습니다.",
+                else "최근 12개월 내 단지명/주소 매칭 전월세 실거래가 없음",
             }
         )
         recent = latest(jeonse_records, bucket) or latest(jeonse_records)
@@ -876,9 +876,9 @@ def enrich_market_from_live(apartment: dict[str, Any], fallback_market: dict[str
                 "error": public_error,
                 "pnu": public_record.get("pnu") if public_record else "",
                 "stdrYear": public_record.get("stdrYear") if public_record else "",
-                "note": "공동주택가격속성조회 API 값을 상세 가격에 반영했습니다."
+                "note": "공동주택가격속성조회 API 값을 상세 가격에 반영"
                 if public_record
-                else "공동주택가격속성조회 API에서 live 공시가격을 가져오지 못해 추정값을 유지했습니다.",
+                else "공동주택가격속성조회 API live 공시가격 수신 실패 → 추정값 유지",
             }
         )
         if public_record:

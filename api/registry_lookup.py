@@ -52,14 +52,14 @@ def registry_status():
         "reason": (
             ""
             if ready
-            else "등기 열람 계약 계정이 연결되지 않았습니다. 인터넷등기소에서 받은 PDF로 확인할 수 있습니다."
+            else "등기 열람 계약 계정 미연결. 인터넷등기소 발급 PDF로 확인 가능"
         ),
     }
 
 
 def _address(value):
     if not isinstance(value, str):
-        raise RegistryError("매물의 주소를 입력해 주세요.")
+        raise RegistryError("매물 주소 입력 필요")
     value = " ".join(unicodedata.normalize("NFKC", value).split())
     if (
         not 5 <= len(value) <= 250
@@ -67,7 +67,7 @@ def _address(value):
         or not re.search(r"\d", value)
     ):
         raise RegistryError(
-            "도로명과 건물번호 또는 지번을 포함한 전체 주소를 입력해 주세요."
+            "도로명·건물번호 또는 지번 포함 전체 주소 입력 필요"
         )
     return value
 
@@ -100,11 +100,11 @@ def _provider(endpoint, params):
         with opener.open(req, timeout=60) as response:
             raw = response.read(3 * MAX_PDF + 1)
         if len(raw) > 3 * MAX_PDF:
-            raise RegistryError("등기 응답이 처리 가능한 크기를 초과했습니다.", 502)
+            raise RegistryError("등기 응답이 처리 가능 크기 초과", 502)
         result = json.loads(raw)
     except (OSError, UnicodeError, json.JSONDecodeError, urllib.error.URLError) as exc:
         raise RegistryUncertain(
-            "등기 제공기관 응답을 확인하지 못했습니다. 유료 열람은 자동 재시도하지 않습니다.",
+            "등기 제공기관 응답 확인 불가. 유료 열람은 자동 재시도 안 함",
             502,
         ) from exc
     if (
@@ -114,7 +114,7 @@ def _provider(endpoint, params):
         or not isinstance(result.get("data"), dict)
     ):
         raise RegistryError(
-            "제공기관에서 정상 등기 결과를 받지 못했습니다. 이용 권한과 거래 내역을 확인해 주세요.",
+            "제공기관 정상 등기 결과 수신 실패 · 이용 권한·거래 내역 확인 필요",
             502,
         )
     return result["data"]
@@ -177,7 +177,7 @@ def search_registry(address):
     )
     entries = data.get("list")
     if not isinstance(entries, list):
-        raise RegistryError("주소 검색 결과 형식을 확인할 수 없습니다.", 502)
+        raise RegistryError("주소 검색 결과 형식 확인 불가", 502)
     more = str(data.get("totPage", "1")) not in {"1", "0"} or len(entries) > 100
     matches = []
     target = _address_key(address)
@@ -222,12 +222,12 @@ def search_registry(address):
             )
     if not matches and rejected_unit:
         raise RegistryError(
-            "집합건물은 매물 주소에 등기와 일치하는 동·호수를 입력해 한 세대로 특정해 주세요.",
+            "집합건물은 등기와 일치하는 동·호수를 매물 주소에 입력해 단일 세대로 특정 필요",
             422,
         )
     if not matches and rejected_address:
         raise RegistryError(
-            "검색 결과의 등기 소재지와 입력 주소를 대조할 수 없습니다. 매물의 정확한 지번으로 다시 검색해 주세요.",
+            "검색 결과 등기 소재지와 입력 주소 대조 불가 · 매물의 정확한 지번으로 재검색 필요",
             422,
         )
     return {"items": matches, "provider": _PROVIDER, "more": more}
@@ -235,7 +235,7 @@ def search_registry(address):
 
 def _text_lines(pdf):
     if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-") or len(pdf) > MAX_PDF:
-        raise RegistryError("4MB 이하의 등기 PDF 원본이 필요합니다.")
+        raise RegistryError("4MB 이하 등기 PDF 원본 필요")
     try:
         pages = _pdf_lines(pdf)
     except DocumentRequestError as exc:
@@ -395,12 +395,12 @@ def _parse_pdf(address, pdf, selected=None):
 
     if not lines:
         return hold(
-            "텍스트를 읽을 수 없는 PDF입니다. 인터넷등기소의 텍스트 PDF 원본을 제출해 주세요."
+            "텍스트 판독 불가 PDF · 인터넷등기소 텍스트 PDF 원본 제출 필요"
         )
     compact = [_compact(row["text"]) for row in lines]
     text = "\n".join(compact)
     if "등기사항전부증명서" not in text:
-        return hold("등기사항전부증명서 문서 제목을 확인하지 못했습니다.")
+        return hold("등기사항전부증명서 문서 제목 확인 불가")
 
     # Only property descriptions in the title/표제부 count; owner addresses and
     # 공동담보 collateral descriptions deeper inside the deed are not this property.
@@ -429,7 +429,7 @@ def _parse_pdf(address, pdf, selected=None):
         None,
     )
     if address_row is None:
-        return hold("등기 표제부에서 입력한 주소와 같은 건물을 확인하지 못했습니다.")
+        return hold("등기 표제부에서 입력 주소와 같은 건물 확인 불가")
     result["evidence"].append(address_row)
     prop_ids = {
         a + b + c
@@ -438,13 +438,13 @@ def _parse_pdf(address, pdf, selected=None):
         )
     }
     if len(prop_ids) != 1:
-        return hold("하나의 부동산 고유번호를 확인할 수 없습니다.")
+        return hold("단일 부동산 고유번호 확인 불가")
     result["propertyId"] = prop_ids.pop()
     if selected and result["propertyId"] != selected[2]:
         return hold("선택한 부동산과 등기의 고유번호가 다릅니다.")
     is_condo = "집합건물" in head
     if not is_condo and ("[건물]" not in head and "-건물-" not in head):
-        return hold("주택 건물의 등기 종류를 확인할 수 없습니다.")
+        return hold("주택 건물 등기 종류 확인 불가")
     if selected and (selected[4] == "집합건물") != is_condo:
         return hold("선택한 건물 종류와 PDF의 종류가 다릅니다.")
     if is_condo:
@@ -460,7 +460,7 @@ def _parse_pdf(address, pdf, selected=None):
             selected and not _same_unit(address, selected[3])
         ):
             return hold(
-                "집합건물의 동·호수가 불분명합니다. 정확한 동·호수가 포함된 주소와 해당 PDF가 필요합니다."
+                "집합건물 동·호수 불분명 · 정확한 동·호수 포함 주소와 해당 PDF 필요"
             )
     dates = set()
     for row, k in zip(lines, compact):
@@ -478,12 +478,12 @@ def _parse_pdf(address, pdf, selected=None):
             result["evidence"].append(row)
         dates.add(day)
     if len(dates) != 1:
-        return hold("단일 발급·열람일을 확인하지 못했습니다.")
+        return hold("단일 발급·열람일 확인 불가")
     issued = dates.pop()
     result["issuedAt"] = issued.isoformat()
     if not 0 <= (date.today() - issued).days <= 30:
         return hold(
-            "등기 열람일이 미래이거나 30일이 지났습니다. 최근 원본을 제출해 주세요."
+            "등기 열람일이 미래 날짜이거나 30일 경과 · 최근 원본 제출 필요"
         )
 
     # Use only the official current-rights summary, never sum historical entries.
@@ -491,7 +491,7 @@ def _parse_pdf(address, pdf, selected=None):
         (i for i, k in enumerate(compact) if k.startswith("주요등기사항요약")), None
     )
     if summary is None:
-        return hold("원문에서 현재 유효한 권리 요약을 식별할 수 없습니다.")
+        return hold("원문에서 현재 유효 권리 요약 식별 불가")
     # 주소·고유번호·열람일을 대조한 문서에서만 갑구·을구 권리를 읽는다. 근저당 보류와는 따로 본다.
     result["rights"], result["rightsEvidence"] = _summary_rights(lines, compact, summary)
     starts = [
@@ -500,10 +500,10 @@ def _parse_pdf(address, pdf, selected=None):
         if i > summary and re.search(r"\(?근\)?저당권및전세권등\(?을구\)?", k)
     ]
     if len(starts) != 1:
-        return hold("을구의 현재 근저당 목록을 확인할 수 없습니다.")
+        return hold("을구 현재 근저당 목록 확인 불가")
     annotations = _empty_collateral_lines(compact)
     if annotations is None:
-        return hold("공동담보 원문을 확인해야 근저당 합계를 반영할 수 있습니다.")
+        return hold("공동담보 원문 확인 후 근저당 합계 반영 가능")
     rows = []
     for i in range(starts[0] + 1, len(lines)):
         if i in annotations:
@@ -516,7 +516,7 @@ def _parse_pdf(address, pdf, selected=None):
             break
         rows.append((lines[i], k))
     if not rows:
-        return hold("을구 요약이 비어 있습니다.")
+        return hold("을구 요약 공란")
     mentions = [r for r, k in rows if "채권최고액" in k]
     result["evidence"].extend(mentions[:12])
     sensitive_rights = (
@@ -535,7 +535,7 @@ def _parse_pdf(address, pdf, selected=None):
         re.search(r"(?<!근)저당권설정", k) for _, k in rows
     ):
         return hold(
-            "공동담보·변경 등 권리 관계가 있어 근저당 합계를 자동 반영하지 않았습니다."
+            "공동담보·변경 등 권리 관계 존재 → 근저당 합계 자동 반영 제외"
         )
     empties = [
         r
@@ -557,7 +557,7 @@ def _parse_pdf(address, pdf, selected=None):
         amounts = []
         if empties:
             return hold(
-                "을구에 권리 기록과 빈 목록 표시가 함께 있어 원문 확인이 필요합니다."
+                "을구에 권리 기록과 빈 목록 표시 병존 → 원문 확인 필요"
             )
         for index, (row, k) in enumerate(rows):
             if "근저당권설정" in k:
@@ -573,7 +573,7 @@ def _parse_pdf(address, pdf, selected=None):
                     or rank[1] in ranks
                 ):
                     return hold(
-                        "현재 근저당 순위번호와 채권최고액을 일대일로 대조할 수 없습니다."
+                        "현재 근저당 순위번호·채권최고액 1대1 대조 불가"
                     )
                 ranks.append(rank[1])
             if "채권최고액" in k:
@@ -593,14 +593,14 @@ def _parse_pdf(address, pdf, selected=None):
                     or k.count("채권최고액") != 1
                     or len(ranks) != len(amounts) + 1
                 ):
-                    return hold("근저당마다 원 단위 채권최고액을 특정할 수 없습니다.")
+                    return hold("근저당별 원 단위 채권최고액 특정 불가")
                 amounts.append(int(amount[1].replace(",", "")))
         if not amounts or len(ranks) != len(amounts) or len(amounts) > 12:
-            return hold("원문을 검토해야 근저당 합계를 확인할 수 있습니다.")
+            return hold("원문 검토 후 근저당 합계 확인 가능")
         result["mortgageMax10k"] = sum(amounts) / 10000
     result.update(
         reviewRequired=False,
-        reason="주소·열람일·현재 권리 요약을 대조했습니다. 원문 근거를 확인한 뒤 반영해 주세요.",
+        reason="주소·열람일·현재 권리 요약 대조 완료. 원문 근거 확인 후 반영 필요",
     )
     return result
 
@@ -649,17 +649,17 @@ def _charge_row(key):
 def _replay(row, request):
     stored_request, status, summary, updated = row
     if stored_request != request:
-        raise RegistryError("이 요청 번호는 다른 등기 조회에 이미 쓰였습니다. 주소를 다시 검색해 주세요.", 409)
+        raise RegistryError("이 요청 번호는 다른 등기 조회에 사용됨 · 주소 재검색 필요", 409)
     if status == "done":
         return {**json.loads(summary), "replayed": True}
     if status in ("failed", "charged_failed"):
         stored = json.loads(summary)
         raise RegistryError(stored["error"], stored["status"])
     if status == "pending" and time.time() - updated < _CHARGE_PENDING_SECONDS:
-        raise RegistryError("같은 등기 조회를 처리하고 있습니다. 잠시 후 결과를 다시 확인해 주세요.", 409)
+        raise RegistryError("같은 등기 조회를 처리하고 있습니다 · 잠시 후 결과 재확인", 409)
     raise RegistryError(
-        "제공기관 응답이 끊겨 과금 여부 확인이 필요합니다. 이중 과금을 막기 위해 같은 요청은 다시 열람하지 않습니다. "
-        "제공기관 이용 내역을 확인한 뒤 주소를 다시 검색해 주세요.",
+        "제공기관 응답 중단으로 과금 여부 확인 필요. 이중 과금 방지를 위해 같은 요청은 재열람 안 함. "
+        "제공기관 이용 내역 확인 후 주소 재검색 필요",
         409,
     )
 
@@ -680,14 +680,14 @@ def _reserve(key, request, number):
             if conn.execute("SELECT 1 FROM registry_charges WHERE uniq_no=? AND status IN ('pending','unknown') "
                             "AND updated > ?", (number, now - _CHARGE_UNCERTAIN_SECONDS)).fetchone():
                 raise RegistryError(
-                    "같은 등기에 처리 중이거나 결과를 알 수 없는 열람이 있어 과금 여부 확인이 필요합니다. "
-                    "제공기관 이용 내역을 확인한 뒤 다시 시도해 주세요.", 409)
+                    "같은 등기에 처리 중이거나 결과 미상인 열람 존재 → 과금 여부 확인 필요. "
+                    "제공기관 이용 내역 확인 후 재시도", 409)
             day = datetime.now(_KST).date().isoformat()
             used = conn.execute("SELECT COUNT(*) FROM registry_charges WHERE day=?", (day,)).fetchone()[0]
             limit = _daily_limit()
             if used >= limit:
                 raise RegistryError(
-                    f"오늘 유료 등기 조회 한도({limit}건)를 모두 사용했습니다. 내일 다시 시도하거나 등기 PDF를 제출해 주세요.",
+                    f"오늘 유료 등기 조회 한도({limit}건) 소진 · 내일 재시도 또는 등기 PDF 제출 필요",
                     429,
                 )
             conn.execute("INSERT INTO registry_charges VALUES (?,?,?,?,?,?,?,?)",
@@ -721,21 +721,21 @@ def fetch_registry(address, property_id, confirm_charge=False, idempotency_key=N
     """유료 열람. idempotency_key가 있으면 호출 전후를 기록하고 일일 상한을 적용한다(HTTP 경로는 항상 넘긴다)."""
     address = _address(address)
     if confirm_charge is not True:
-        raise RegistryError("등기 주소·동호수와 유료 열람을 확인해 주세요.")
+        raise RegistryError("등기 주소·동호수 및 유료 열람 확인 필요")
     if not registry_status()["available"]:
         raise RegistryError(registry_status()["reason"], 503)
     if not isinstance(property_id, str):
-        raise RegistryError("주소를 검색하고 등기를 다시 선택해 주세요.")
+        raise RegistryError("주소 검색 후 등기 재선택 필요")
     key = request = None
     if idempotency_key is not None:
         if not isinstance(idempotency_key, str) or not _CHARGE_KEY.fullmatch(idempotency_key):
-            raise RegistryError("유료 열람 요청 번호 형식을 확인해 주세요.")
+            raise RegistryError("유료 열람 요청 번호 형식 확인 필요")
         key = hashlib.sha256(idempotency_key.encode()).hexdigest()
         request = hashlib.sha256((address + "\x00" + property_id).encode()).hexdigest()
         try:
             row = _charge_row(key)
         except (sqlite3.Error, OSError) as exc:
-            raise RegistryError("유료 열람 기록을 확인하지 못해 열람하지 않았습니다.", 503) from exc
+            raise RegistryError("유료 열람 기록 확인 실패 → 열람 미실행", 503) from exc
         if row:
             return _replay(row, request)
     with _LOCK:
@@ -745,12 +745,12 @@ def fetch_registry(address, property_id, confirm_charge=False, idempotency_key=N
             or record[1] != address
             or time.monotonic() - record[0] > _SELECTION_TTL
         ):
-            raise RegistryError("유효한 주소 검색 결과를 다시 선택해 주세요.", 409)
+            raise RegistryError("유효한 주소 검색 결과 재선택 필요", 409)
     if key:
         try:
             row = _reserve(key, request, record[2])
         except (sqlite3.Error, OSError) as exc:
-            raise RegistryError("유료 열람 기록을 남기지 못해 열람하지 않았습니다.", 503) from exc
+            raise RegistryError("유료 열람 기록 저장 실패 → 열람 미실행", 503) from exc
         if row:
             return _replay(row, request)
     with _LOCK:
@@ -758,7 +758,7 @@ def fetch_registry(address, property_id, confirm_charge=False, idempotency_key=N
         if _SELECTIONS.pop(property_id, None) is None:
             if key:
                 _settle(key, None)
-            raise RegistryError("유효한 주소 검색 결과를 다시 선택해 주세요.", 409)
+            raise RegistryError("유효한 주소 검색 결과 재선택 필요", 409)
     _, _, number, where, kind = record
     charged = False  # _provider가 돌아온 뒤에는 제공기관에 과금된 것으로 본다.
     try:
@@ -781,15 +781,15 @@ def fetch_registry(address, property_id, confirm_charge=False, idempotency_key=N
         out = data.get("outList")
         if not isinstance(out, dict) or _prop_id(out.get("get고유번호")) != number:
             raise RegistryError(
-                "제공기관이 선택한 고유번호와 일치하는 원본을 반환하지 않았습니다.", 502
+                "제공기관이 선택 고유번호와 일치하는 원본 미반환", 502
             )
         raw = data.get("pdfHexString")
         if not isinstance(raw, str) or len(raw) > 2 * MAX_PDF:
-            raise RegistryError("제공기관 PDF를 읽을 수 없습니다.", 502)
+            raise RegistryError("제공기관 PDF 판독 불가", 502)
         try:
             pdf = bytes.fromhex(raw)
         except ValueError as exc:
-            raise RegistryError("제공기관 PDF가 손상됐습니다.", 502) from exc
+            raise RegistryError("제공기관 PDF 손상", 502) from exc
         result = _parse_pdf(address, pdf, record)
     except RegistryUncertain:
         if key:

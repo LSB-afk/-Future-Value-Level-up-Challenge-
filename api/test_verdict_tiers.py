@@ -1,4 +1,4 @@
-"""4단계 등급(위험 > 주의 > 확인 필요 > 안심)과 근거 수준, 납세증명서 연결을 검증한다."""
+"""3단계 등급(위험 > 주의 > 안심, 핵심 서류 미확인은 주의)과 근거 수준, 납세증명서 연결을 검증한다."""
 
 import base64
 import json
@@ -51,19 +51,20 @@ def checks(report):
 
 
 class TierTests(unittest.TestCase):
-    def test_four_grades_and_labels(self):
+    def test_three_grades_and_labels(self):
         cases = {
             "safe": verified(),
-            "check": typed(),
             "caution": verified(registry={**verified()["registry"], "lastOwnershipChange": TODAY}),
             "danger": verified(registry={**verified()["registry"], "seizure": "yes"}),
         }
-        labels = {"safe": "안심", "check": "확인 필요", "caution": "주의", "danger": "위험"}
+        labels = {"safe": "안심", "caution": "주의", "danger": "위험"}
         for grade, body in cases.items():
             with self.subTest(grade=grade):
                 report = evaluate(body)
                 self.assertEqual((report["grade"], report["gradeLabel"]), (grade, labels[grade]))
-        self.assertIn("확인해야", evaluate(typed())["headline"])
+        unconfirmed = evaluate(typed())
+        self.assertEqual((unconfirmed["grade"], unconfirmed["gradeLabel"]), ("caution", "주의"))
+        self.assertIn("확인해야", unconfirmed["headline"])
 
     def test_every_check_has_core_and_evidence(self):
         for check in evaluate(typed())["checks"]:
@@ -74,7 +75,7 @@ class TierTests(unittest.TestCase):
 
     def test_typed_values_only_need_checking(self):
         report = evaluate(validate_input(typed()))
-        self.assertEqual(report["grade"], "check")
+        self.assertEqual(report["grade"], "caution")
         self.assertEqual(report["counts"]["caution"], 0)
         gaps = {g["id"]: g["evidence"] for g in report["coreGaps"]}
         for key in ("mortgage", "priceBasis", "taxArrears", "trust", "registryFresh"):
@@ -90,7 +91,7 @@ class TierTests(unittest.TestCase):
         by_id = checks(report)
         self.assertEqual((by_id["trust"]["result"], by_id["trust"]["evidence"]), ("unknown", "none"))
         self.assertEqual(by_id["recentOwnership"]["evidence"], "none")
-        self.assertEqual(report["grade"], "check")
+        self.assertEqual(report["grade"], "caution")
         self.assertTrue(any(t.startswith("핵심 미확인") for t in report["tags"]))
 
     def test_estimated_price_needs_checking_instead_of_caution(self):
@@ -99,7 +100,7 @@ class TierTests(unittest.TestCase):
         report = evaluate(body)
         price = checks(report)["priceBasis"]
         self.assertEqual((price["result"], price["evidence"]), ("unknown", "none"))
-        self.assertEqual(report["grade"], "check")
+        self.assertEqual(report["grade"], "caution")
         self.assertIn("priceBasis", {g["id"] for g in report["coreGaps"]})
 
     def test_market_comparison_is_auxiliary(self):
@@ -119,7 +120,7 @@ class TierTests(unittest.TestCase):
         report = evaluate(villa)
         by_id = checks(report)
         self.assertTrue(by_id["use"]["core"] and by_id["violation"]["core"] and by_id["hug126"]["core"])
-        self.assertEqual(report["grade"], "check")
+        self.assertEqual(report["grade"], "caution")
 
     def test_inspected_price_source_is_never_document_evidence_even_with_demo_flag(self):
         body = typed(isDemo=True, price={"basis": "market", "value10k": 1234, "source": "inspected"})
@@ -135,13 +136,13 @@ class TierTests(unittest.TestCase):
         villa["price"].update(official10k=60000, officialSource="public")
         villa["registry"].update(rightsSource="registryUpload", rightsKeys="trust,seizure,auction,leaseRegistration")
         report = evaluate(villa)
-        self.assertEqual(report["grade"], "check")
+        self.assertEqual(report["grade"], "caution")
         self.assertEqual({g["id"] for g in report["coreGaps"]}, {"violation"})
 
     def test_multi_without_confirmed_prior_needs_checking(self):
         body = verified(property={"housingType": "multi", "address": ADDRESS})
         report = evaluate(body)
-        self.assertEqual(report["grade"], "check")
+        self.assertEqual(report["grade"], "caution")
         self.assertIn("priorDeposits", {g["id"] for g in report["coreGaps"]})
         self.assertIn("선순위 보증금 미확인", report["headline"])
         prior = checks(evaluate(body, confirmed_prior_deposits10k=0))["priorDeposits"]

@@ -188,7 +188,7 @@ class SchemaTests(unittest.TestCase):
             self.assertNotIn("직접 보지 못", text)
             self.assertNotIn("어떤 도구로도", text)
         self.assertIn("document_status", agent_llm.SYSTEM_PROMPT)
-        self.assertIn("'확인 필요'", agent_llm.SYSTEM_PROMPT)
+        self.assertIn("서류 미확인으로 '주의'", agent_llm.SYSTEM_PROMPT)
         self.assertIn("판정하지 않습니다", agent_llm.DISCLAIMER)
         self.assertIn("판정하지 않습니다", agent_llm.SAFE_FALLBACK)
 

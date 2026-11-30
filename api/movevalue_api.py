@@ -41,7 +41,7 @@ TMAP_TRANSIT_SOURCE_META = {
     "name": "TMAP 대중교통 경로 API 어댑터",
     "url": "https://transit.tmapmobility.com/guide/procedure",
     "apiKeyEnv": "TMAP_APP_KEY",
-    "fallback": "API 키 미설정 또는 호출 실패 시 거리 기반 폴백 경로를 사용합니다.",
+    "fallback": "API 키 미설정 또는 호출 실패 시 거리 기반 폴백 경로 사용",
 }
 
 
@@ -137,24 +137,24 @@ def deposit_priority_response(payload: dict) -> dict:
         if value in (None, ""):
             return None
         if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-            raise ValueError(f"{name}는 숫자(만원)여야 합니다.")
+            raise ValueError(f"{name}: 숫자(만원) 필요")
         try:
             number_value = float(value)
         except ValueError as exc:
-            raise ValueError(f"{name}는 숫자(만원)여야 합니다.") from exc
+            raise ValueError(f"{name}: 숫자(만원) 필요") from exc
         if not math.isfinite(number_value) or number_value < 0:
-            raise ValueError(f"{name}는 0 이상의 숫자여야 합니다.")
+            raise ValueError(f"{name}: 0 이상 숫자 필요")
         return number_value
 
     def text_value(name: str) -> str | None:
         value = payload.get(name)
         if value is not None and not isinstance(value, str):
-            raise ValueError(f"{name}는 글자여야 합니다.")
+            raise ValueError(f"{name}: 문자열 필요")
         return value or None
 
     mortgages = payload.get("mortgages") or []
     if not isinstance(mortgages, list) or not all(isinstance(m, dict) for m in mortgages):
-        raise ValueError("mortgages는 [{amount10k, registered}] 배열이어야 합니다.")
+        raise ValueError("mortgages: [{amount10k, registered}] 배열 필요")
     mortgages = [
         # 금액이 비어 있으면 0이 아니라 '모름'(None)이다. 0으로 바꾸면 근저당이 없는 것처럼 계산된다(전체 QA Astra-05).
         {"amount10k": money_value(m.get("amount10k"), "mortgages.amount10k"),
@@ -163,10 +163,10 @@ def deposit_priority_response(payload: dict) -> dict:
     ]
     deposit = money_value(payload.get("deposit10k"), "deposit10k")
     if not deposit:
-        raise ValueError("deposit10k(보증금, 만원)가 필요합니다.")
+        raise ValueError("필수 입력 · deposit10k(보증금, 만원)")
     prop = payload.get("property") or {}
     if not isinstance(prop, dict):
-        raise ValueError("property는 객체여야 합니다.")
+        raise ValueError("property: 객체 필요")
     return repayment_priority(
         deposit,
         money_value(payload.get("housePrice10k"), "housePrice10k"),
@@ -263,7 +263,7 @@ def verify_trade_price(payload: dict) -> dict:
             building.update(use={"residential": "residential", "nonresidential": "nonresidential"}.get(ledger.get("use"), "unknown"),
                             ledgerNote=ledger.get("note"))
         else:
-            building.update(use="unknown", ledgerNote=ledger.get("note") or "건축물대장을 조회하지 못해 용도를 확인하지 못했습니다. 정부24에서 건축물대장을 발급해 확인하세요.")
+            building.update(use="unknown", ledgerNote=ledger.get("note") or "건축물대장 조회 실패 → 용도 확인 불가. 정부24 건축물대장 발급 후 확인 필요")
         payload = {**payload, "building": building}
     payload = {**payload, "price": price}
     if notes:
@@ -415,7 +415,7 @@ def recommendation_reason(area: dict, minutes: int, query: Query) -> str:
         f"{destination_label}까지 {minutes}분, {budget_label} {target_value}만원, "
         f"{soc_text}, "
         f"치안시설 {safety_counts.get('police', 0)}개·CCTV {safety_counts.get('cctv', 0)}대 근거로 "
-        f"{budget_text} 생활권입니다."
+        f"{budget_text} 생활권"
     )
 
 
@@ -484,7 +484,7 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
     # 총점만 눌린 결과가 정상처럼 내려간다. 조용히 틀린 순위 대신 입력을 요구한다.
     if not budget:
         label = {"monthly": "월 주거 예산", "jeonse": "전세 예산", "sale": "매매 예산"}[budget_mode]
-        raise ValueError(f"{label}을 입력해주세요.")
+        raise ValueError(f"입력 필요 · {label}")
 
     return Query(
         budget=budget,
@@ -766,7 +766,7 @@ def local_location_suggestions(query: str, limit: int) -> list[dict]:
                 "dong": "",
                 "source": "local_apartment_district",
                 "selectable": False,
-                "hint": "동까지 선택하면 이동할 수 있습니다.",
+                "hint": "동까지 선택해야 이동 가능",
             }
         )
         for (dong_district, dong), dong_items in sorted(by_dong.items()):
@@ -815,7 +815,7 @@ def normalize_location_suggestion(location: dict) -> dict:
         "category": location.get("category", ""),
         "source": source,
         "selectable": parts["ok"],
-        "hint": "장소 주소의 서울 구·동 확인됨" if parts["ok"] else "서울 구·동이 확인되는 후보만 이동할 수 있습니다.",
+        "hint": "장소 주소의 서울 구·동 확인됨" if parts["ok"] else "서울 구·동 확인 후보만 이동 가능",
     }
 
 
@@ -910,10 +910,10 @@ def location_suggestions_response(raw: dict[str, list[str]]) -> dict:
     hint = ""
     if not deduped and compact_query:
         if not credential_status().get("kakao"):
-            hint = ("역·회사 이름 검색은 지도 검색(카카오) 연결이 필요해 지금은 찾지 못했어요. "
-                    "근처 동 이름(예: 역삼동, 서초동)이나 '구 + 동'으로 입력해 주세요.")
+            hint = ("역·회사 이름 검색은 지도 검색(카카오) 연결 필요 → 현재 조회 불가. "
+                    "근처 동 이름(예: 역삼동, 서초동) 또는 '구 + 동' 입력 필요")
         else:
-            hint = "검색 결과가 없어요. 서울특별시 안의 '구 + 동'이나 도로명 주소로 입력해 주세요."
+            hint = "검색 결과 없음. 서울특별시 내 '구 + 동' 또는 도로명 주소 입력 필요"
     return {
         "ok": True,
         "query": query,
@@ -928,7 +928,7 @@ def validate_destination_scope(label: str, address: str = "") -> None:
     if not label and not address:
         return
     if not seoul_dong_parts(label, address)["ok"]:
-        raise ValueError("회사/목적지는 서울특별시 + 구 + 동까지 확인되는 주소나 장소를 선택해주세요.")
+        raise ValueError("회사/목적지: 서울특별시 + 구 + 동까지 확인되는 주소·장소 선택 필요")
 
 
 def decorate_dataset(dataset: dict) -> dict:
@@ -1099,7 +1099,7 @@ def apartment_recommendation_reason(apartment: dict, area: dict, market: dict, m
     return (
         f"{query.destination_location.get('label') or DESTINATIONS[query.destination]['label']}까지 {minutes}분, {budget_label} {target_value}만원, "
         f"{area.get('name', '')} 기준 {soc_text}를 반영한 "
-        f"{budget_text} 아파트입니다."
+        f"{budget_text} 아파트"
     )
 
 
@@ -1218,7 +1218,7 @@ def resolve_route_location(raw: dict[str, list[str]], prefix: str, fallback_key:
     if fallback_key:
         return resolve_location(fallback_key, known_locations())
 
-    raise ValueError(f"{prefix} 위치 값이 필요합니다.")
+    raise ValueError(f"{prefix} 위치 값 필요")
 
 
 def commute_route(raw: dict[str, list[str]]) -> dict:
@@ -1320,10 +1320,10 @@ class Handler(BaseHTTPRequestHandler):
     def read_json_body(self, max_bytes: int = 1_000_000) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > max_bytes:
-            raise ValueError("요청 본문 크기가 올바르지 않습니다.")
+            raise ValueError("요청 본문 크기 오류")
         payload = json.loads(self.rfile.read(length).decode("utf-8"))
         if not isinstance(payload, dict):
-            raise ValueError("JSON 객체가 필요합니다.")
+            raise ValueError("JSON 객체 필요")
         return payload
 
     def do_POST(self) -> None:
@@ -1373,7 +1373,7 @@ class Handler(BaseHTTPRequestHandler):
                     origin = self.headers.get("Origin") or ""
                     host = self.headers.get("Host") or ""
                     if origin and urlparse(origin).netloc != host:
-                        raise ValueError("다른 사이트에서 보낸 제보는 받지 않습니다.")
+                        raise ValueError("타 사이트 발송 제보 접수 불가")
                     # 앞뒤 공백을 지운 뒤 검사한다(" apt:MADEUP"이 단지 검사를 건너뛰던 문제, 재점검 Astra-17).
                     feedback_key = str(payload.get("key") or "").strip()
                     payload["key"] = feedback_key
@@ -1383,7 +1383,7 @@ class Handler(BaseHTTPRequestHandler):
                         except (ValueError, KeyError):
                             exists = False
                         if not exists:
-                            raise ValueError("없는 단지에는 제보할 수 없습니다.")
+                            raise ValueError("존재하지 않는 단지 제보 불가")
                     item = add_feedback(
                         str(payload.get("key") or ""),
                         str(payload.get("category") or ""),
@@ -1395,10 +1395,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
             except OSError:
                 # 제보 저장 등 디스크 오류는 사용자 입력 문제가 아니므로 500으로 알린다(전체 QA Astra-15).
-                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "서버에 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요."})
+                self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "서버 저장 실패 · 잠시 후 재시도"})
             except (TypeError, OverflowError, AttributeError) as exc:
                 # 검증이 놓친 이상한 형식이라도 연결을 끊지 말고 400으로 알린다.
-                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"요청 형식이 올바르지 않습니다: {type(exc).__name__}"})
+                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"요청 형식 오류: {type(exc).__name__}"})
             return
         if parsed.path != "/api/agent-chat":
             self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"unknown path: {parsed.path}"})
@@ -1414,7 +1414,7 @@ class Handler(BaseHTTPRequestHandler):
             payload = self.read_json_body()
             messages = payload.get("messages")
             if not isinstance(messages, list) or not messages:
-                raise ValueError("messages 배열이 필요합니다.")
+                raise ValueError("messages 배열 필요")
             # 열린 리포트의 근거 번호·서류 요청 토큰은 document_status 실행 맥락으로만 넘긴다(모델에게는 보내지 않는다).
             from agent_llm import clean_report_state
 

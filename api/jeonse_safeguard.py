@@ -122,7 +122,7 @@ SELF_SERVE_CHECKS = [
         # 전입세대확인서(누가 사는지)와 확정일자 임대차 정보(보증금)는 별개다(전체 QA Sol S05).
         "label": "다가구 확정일자 부여현황(임대차 정보)",
         "target": "나보다 앞선 세입자들의 확정일자·보증금",
-        "how": "주민센터·등기소에 임대차 정보 제공 요청. 계약 예정자는 임대인 동의가 필요합니다(전입세대확인서로는 보증금을 알 수 없음)",
+        "how": "주민센터·등기소에 임대차 정보 제공 요청. 계약 예정자는 임대인 동의 필요(전입세대확인서로는 보증금 확인 불가)",
         "url": "https://www.law.go.kr/LSW/lsSideInfoP.do?lsiSeq=276291&joNo=0003&joBrNo=06&docCls=jo&urlMode=lsScJoRltInfoR",
     },
 ]
@@ -131,13 +131,13 @@ SELF_SERVE_CHECKS = [
 CONSENT_REQUIRED_CHECKS = [
     {
         "label": "미납 국세·지방세 열람",
-        "why": "법정기일이 내 확정일자보다 빠른 세금은 보증금보다 먼저 배당될 수 있다. 계약 체결 후 보증금 1천만원을 넘는 임차인은 임대차 개시일까지 임대인 동의 없이 미납 국세·지방세를 열람할 수 있다(국세징수법 제109조, 지방세징수법).",
-        "ifRefused": "거부 자체를 위험 신호로 본다. 계약을 이어간다면 '미납 조세 없음'을 특약에 넣고 위반 시 계약 해제·손해배상 조항을 함께 기재한다.",
+        "why": "법정기일이 내 확정일자보다 빠른 세금은 보증금보다 먼저 배당될 수 있음. 계약 체결 후 보증금 1천만원 초과 임차인은 임대차 개시일까지 임대인 동의 없이 미납 국세·지방세 열람 가능(국세징수법 제109조, 지방세징수법).",
+        "ifRefused": "거부 자체를 위험 신호로 간주. 계약 진행 시 '미납 조세 없음' 특약 삽입 · 위반 시 계약 해제·손해배상 조항 병기",
     },
     {
         "label": "납세증명서·사회보험 완납증명서",
-        "why": "최우선 임금채권은 최우선변제 보증금과 같은 순위로 배당된다.",
-        "ifRefused": "임대인이 법인·사업자면 특히 확인이 필요하다. 거부 시 보증금 규모를 낮추거나 전세보증금반환보증 가입을 계약 조건으로 요구한다.",
+        "why": "최우선 임금채권은 최우선변제 보증금과 같은 순위로 배당",
+        "ifRefused": "임대인이 법인·사업자면 확인 필수. 거부 시 보증금 규모 축소 또는 전세보증금반환보증 가입을 계약 조건으로 요구",
     },
 ]
 
@@ -179,31 +179,31 @@ def gaptong_verdict(market: dict) -> dict:
     )
     if sale <= 0 or jeonse <= 0:
         key, label = "unknown", "판정 불가"
-        detail = "매매가 또는 전세가 추정치가 없어 깡통주택 기준을 계산할 수 없습니다."
+        detail = "매매가·전세가 추정치 없음 → 깡통주택 기준 계산 불가"
     elif estimated:
         key, label = "unknown", "판정 보류(실거래 부족)"
         detail = (
-            "같은 평형의 매매·전세 실거래가 모두 있어야 깡통주택 기준과 비교할 수 있습니다. "
-            "지금 값은 추정이거나 평형이 달라 판정하지 않습니다. 등기부 근저당과 실거래를 직접 확인하세요."
+            "같은 평형 매매·전세 실거래가 모두 있어야 깡통주택 기준 비교 가능. "
+            "현재 값은 추정이거나 평형 상이 → 판정 제외. 등기부 근저당·실거래 직접 확인 필요"
         )
     elif ratio >= GAPTONG_THRESHOLD_PCT:
         key, label = "danger", "깡통주택 기준 초과"
         detail = (
-            f"근저당이 0원이어도 보증금만으로 집값의 {ratio:.1f}%를 차지해 "
-            f"깡통전세 실무 기준({GAPTONG_THRESHOLD_PCT:.0f}%)을 이미 넘습니다."
+            f"근저당 0원이어도 보증금만으로 집값의 {ratio:.1f}% 차지 → "
+            f"깡통전세 실무 기준({GAPTONG_THRESHOLD_PCT:.0f}%) 이미 초과"
         )
     elif headroom_pct < 10:
         key, label = "warning", "여력 거의 없음"
         detail = (
-            f"근저당이 {_money(headroom_10k)}만 잡혀도 깡통주택 기준을 넘습니다. "
-            "등기부 을구에서 채권최고액을 반드시 확인하세요."
+            f"근저당 {_money(headroom_10k)}만 설정돼도 깡통주택 기준 초과. "
+            "등기부 을구 채권최고액 확인 필수"
         )
     elif headroom_pct < 20:
         key, label = "caution", "여력 보통"
-        detail = f"근저당 채권최고액이 {_money(headroom_10k)}을 넘으면 깡통주택 기준을 초과합니다."
+        detail = f"근저당 채권최고액 {_money(headroom_10k)} 초과 시 깡통주택 기준 초과"
     else:
         key, label = "safe", "여력 있음"
-        detail = f"근저당 채권최고액 {_money(headroom_10k)}까지는 깡통주택 기준 아래에 머뭅니다."
+        detail = f"근저당 채권최고액 {_money(headroom_10k)}까지 깡통주택 기준 이내"
 
     return {
         "ratioPct": round(ratio, 1),
@@ -214,7 +214,7 @@ def gaptong_verdict(market: dict) -> dict:
         "verdictKey": key,
         "verdictLabel": label,
         "detail": detail,
-        "basis": "실무 기준: (보증금 + 대출)이 집값의 80%를 넘으면 깡통전세로 봅니다(법정 기준 아님). HUG 전세보증 가입 한도는 90%입니다.",
+        "basis": "실무 기준: (보증금 + 대출)이 집값의 80% 초과 시 깡통전세(법정 기준 아님). HUG 전세보증 가입 한도 90%",
     }
 
 
@@ -229,7 +229,7 @@ def blind_spots(apartment: dict) -> list[dict]:
             {
                 "label": "공동담보 설정",
                 "level": "warning",
-                "detail": "연립·다세대·도시형생활주택은 여러 호실이 하나의 근저당에 묶이는 공동담보가 흔합니다. 등기부 을구의 공동담보목록까지 확인해야 합니다.",
+                "detail": "연립·다세대·도시형생활주택은 여러 호실이 하나의 근저당에 묶이는 공동담보가 흔함. 등기부 을구 공동담보목록까지 확인 필요",
             }
         )
     if "다가구" in category or "단독" in category:
@@ -237,7 +237,7 @@ def blind_spots(apartment: dict) -> list[dict]:
             {
                 "label": "선순위 보증금 미표시",
                 "level": "danger",
-                "detail": "다가구주택은 앞선 세입자들의 보증금이 임차권등기를 하지 않은 한 등기부에 나타나지 않습니다. 주민센터·등기소에 확정일자 부여현황(임대차 정보) 제공을 요청해 별도로 합산해야 합니다(계약 예정자는 임대인 동의 필요, 전입세대확인서로는 보증금을 알 수 없음).",
+                "detail": "다가구주택은 임차권등기가 없으면 앞선 세입자 보증금이 등기부에 미표시. 주민센터·등기소에 확정일자 부여현황(임대차 정보) 제공 요청 후 별도 합산 필요(계약 예정자는 임대인 동의 필요, 전입세대확인서로는 보증금 확인 불가)",
             }
         )
     if households and households <= 30:
@@ -245,7 +245,7 @@ def blind_spots(apartment: dict) -> list[dict]:
             {
                 "label": "시세 표본 부족",
                 "level": "warning",
-                "detail": f"{households}세대 소규모 단지는 실거래 사례가 적어 시세 추정 오차가 큽니다. 신축이라면 준공 전 분양가에 기대지 말고 인근 준공 후 거래를 확인하세요.",
+                "detail": f"{households}세대 소규모 단지 · 실거래 사례 적어 시세 추정 오차 큼. 신축은 준공 전 분양가 의존 금지, 인근 준공 후 거래 확인 필요",
             }
         )
     elif not households:
@@ -253,7 +253,7 @@ def blind_spots(apartment: dict) -> list[dict]:
             {
                 "label": "세대수 미제공",
                 "level": "warning",
-                "detail": "공공 단지 데이터에 세대수가 비어 있어 단지 규모를 판단할 수 없습니다. 화면의 0세대는 실제 값이 아니라 누락입니다. 건축물대장으로 확인하세요.",
+                "detail": "공공 단지 데이터 세대수 공란 → 단지 규모 판단 불가. 화면의 0세대는 실제 값이 아닌 누락. 건축물대장 확인 필요",
             }
         )
     if not apartment.get("approvalDate"):
@@ -261,7 +261,7 @@ def blind_spots(apartment: dict) -> list[dict]:
             {
                 "label": "사용승인일 미제공",
                 "level": "warning",
-                "detail": "건축물대장으로 사용승인일과 위반건축물 등재 여부를 직접 확인해야 합니다.",
+                "detail": "건축물대장 직접 확인 필요 · 사용승인일, 위반건축물 등재 여부",
             }
         )
 
@@ -269,7 +269,7 @@ def blind_spots(apartment: dict) -> list[dict]:
         {
             "label": "등기부 권리관계",
             "level": "info",
-            "detail": "근저당·압류·신탁·선순위 임차권은 어떤 시세 데이터에도 담기지 않습니다. 계약 전과 잔금 직전 두 번 열람하세요.",
+            "detail": "근저당·압류·신탁·선순위 임차권은 시세 데이터에 미포함. 계약 전·잔금 직전 2회 열람 필요",
         }
     )
     return rows
@@ -280,36 +280,36 @@ def tenancy_timeline(apartment: dict) -> dict:
     name = str(apartment.get("name") or "해당 주택")
     address = str(apartment.get("address") or "")
     return {
-        "gapSummary": "대항력은 주택 인도와 전입신고를 모두 마친 다음 날 0시에 생기지만, 근저당·소유권 이전 등기는 완료되면 접수한 때부터 효력이 생깁니다. 이 하루가 주택임대차보호법의 구조적 공백입니다.",
+        "gapSummary": "대항력은 주택 인도·전입신고 완료 다음 날 0시 발생, 근저당·소유권 이전 등기는 등기 완료 시 접수 시점부터 효력 발생. 이 하루가 주택임대차보호법의 구조적 공백",
         "steps": [
             {
                 "day": "계약일",
                 "action": "확정일자 먼저 받기",
-                "detail": "확정일자는 입주 전에도 계약서만 있으면 받을 수 있습니다. 계약서를 첨부해 임대차 신고를 하면 확정일자가 부여된 것으로 봅니다.",
+                "detail": "확정일자는 입주 전에도 계약서만 있으면 취득 가능. 계약서 첨부 임대차 신고 시 확정일자 부여로 간주",
                 "risk": "safe",
             },
             {
                 "day": "잔금일 당일",
                 "action": "잔금 전 등기부 재열람",
-                "detail": "접수 중인 등기는 '신청사건 처리 중'으로 표시됩니다. 표시가 보이면 잔금을 지급하지 마세요.",
+                "detail": "접수 중인 등기는 '신청사건 처리 중'으로 표시. 표시 확인 시 잔금 지급 금지",
                 "risk": "danger",
             },
             {
                 "day": "잔금일 당일",
                 "action": "전입신고 + 점유 개시",
-                "detail": "실제 거주와 전입신고를 모두 마쳐야 대항력 요건이 채워집니다.",
+                "detail": "실제 거주·전입신고 모두 완료해야 대항력 요건 충족",
                 "risk": "warning",
             },
             {
                 "day": "잔금 다음날 0시",
                 "action": "대항력 발생",
-                "detail": "이 시점 전에 설정된 근저당은 내 보증금보다 앞섭니다.",
+                "detail": "이 시점 전 설정된 근저당은 내 보증금보다 선순위",
                 "risk": "warning",
             },
             {
                 "day": "잔금 +2~3일",
                 "action": "등기부 3차 확인",
-                "detail": "특약대로 근저당·신탁등기가 말소됐는지, 새 등기가 붙지 않았는지 확인합니다.",
+                "detail": "특약대로 근저당·신탁등기 말소 여부, 신규 등기 부착 여부 확인",
                 "risk": "safe",
             },
         ],
@@ -357,8 +357,8 @@ def nearest_center(apartment: dict) -> dict | None:
         **best,
         "distanceKm": round(distance, 1),
         "hours": CENTER_HOURS,
-        "service": "공인중개사(안전계약 컨설턴트)가 등기부등본·건축물대장을 함께 검토합니다.",
-        "note": "상담은 참고용이며 법적 책임을 부담하지 않습니다.",
+        "service": "공인중개사(안전계약 컨설턴트)가 등기부등본·건축물대장 함께 검토",
+        "note": "상담은 참고용 · 법적 책임 없음",
         "reserveUrl": "https://www.khug.or.kr/jeonse/web/s04/s040604.jsp",
     }
 

@@ -183,13 +183,13 @@ def _read_fields(kind, pages):
 
 def read_document_pdf(kind, address, pdf):
     if not isinstance(kind, str) or kind not in {"building", "broker"}:
-        raise DocumentRequestError(400, "건축물대장 또는 중개대상물 확인·설명서를 선택해 주세요.")
+        raise DocumentRequestError(400, "건축물대장 또는 중개대상물 확인·설명서 선택 필요")
     if (not isinstance(address, str) or not 5 <= len(address.strip()) <= 220
             or not re.search(r"[가-힣]", address) or not re.search(r"\d", address)
             or any(ord(c) < 32 for c in address)):
-        raise DocumentRequestError(400, "동·호를 포함한 점검 주소를 확인해 주세요.")
+        raise DocumentRequestError(400, "동·호 포함 점검 주소 확인 필요")
     if not isinstance(pdf, bytes) or not pdf.startswith(b"%PDF-") or len(pdf) > MAX_PDF_BYTES:
-        raise DocumentRequestError(400, "4MB 이하 텍스트 PDF를 선택해 주세요.")
+        raise DocumentRequestError(400, "4MB 이하 텍스트 PDF 선택 필요")
     pages = _pdf_lines(pdf)
     return _analyze(kind, address, pages)
 
@@ -202,15 +202,15 @@ def _analyze(kind, address, pages):
     issued = next(iter(dates)) if len(dates) == 1 else None
     issues, notes, findings = [], [], []
     if not scopes:
-        issues.append("원문 제목에서 요청한 종류의 서류를 확인할 수 없습니다.")
+        issues.append("원문 제목에서 요청 종류 서류 확인 불가")
     if len(scopes) > 1 or not sourced or len(evidence) > 50:
-        issues.append("여러 서류의 항목이 섞였거나 원문 위치가 불분명합니다. 해당 주택의 서류 한 건을 선택해 주세요.")
+        issues.append("복수 서류 항목 혼재 또는 원문 위치 불분명 · 해당 주택 서류 1건 선택 필요")
     if status not in {"exact", "whole_building"}:
-        issues.append("서류의 물건 소재지와 점검 주소의 건물·동·호를 대조할 수 없습니다.")
+        issues.append("서류 물건 소재지와 점검 주소의 건물·동·호 대조 불가")
     if status == "whole_building":
-        notes.append("건물 단위 서류입니다. 이 호실의 면적과 전유부분은 별도로 확인해 주세요.")
+        notes.append("건물 단위 서류 · 이 호실 면적·전유부분 별도 확인 필요")
     if not issued or not 0 <= (_today() - date.fromisoformat(issued)).days <= REGISTRY_FRESH_DAYS:
-        issues.append(f"핏홈 대조에는 발급·작성일이 표시된 최근 {REGISTRY_FRESH_DAYS}일 이내 자료가 필요합니다.")
+        issues.append(f"핏홈 대조에는 발급·작성일이 표시된 최근 {REGISTRY_FRESH_DAYS}일 이내 자료 필요")
     if not issues:
         if kind == "building":
             values = {_compact(v) for v in fields["violation"]}
@@ -219,7 +219,7 @@ def _analyze(kind, address, pages):
                 findings.append({"field": "violation", "label": "위반건축물 표기", "code": "yes" if positive else "no",
                                  "value": "위반건축물로 기재" if positive else "해당 없음으로 기재"})
             else:
-                issues.append("위반건축물 여부가 명시된 값을 확인하지 못했습니다. 원문의 표시를 확인해 주세요.")
+                issues.append("위반건축물 여부 명시값 확인 불가 · 원문 표시 확인 필요")
             uses = {_compact(raw) for raw in fields["use"]}
             if len(uses) == 1:
                 findings.append({"field": "use", "label": "대장에 적힌 용도", "value": uses.pop()})
@@ -228,9 +228,9 @@ def _analyze(kind, address, pages):
             if len(numbers) == 1:
                 findings.append({"field": "officeNumber", "label": "설명서의 사무소 등록번호", "value": numbers.pop()})
             else:
-                issues.append("이 설명서에서 하나의 중개사무소 등록번호를 특정할 수 없습니다.")
+                issues.append("이 설명서에서 단일 중개사무소 등록번호 특정 불가")
     if kind == "broker":
-        notes.append("등록 영업 상태와 공제 가입 여부는 등록관청·공제기관 확인이 필요합니다.")
+        notes.append("등록 영업 상태·공제 가입 여부는 등록관청·공제기관 확인 필요")
     return {"kind": kind, "source": "uploaded_pdf", "status": "needs_review" if issues else "ready",
             "addressMatched": status in {"exact", "whole_building"}, "addressStatus": status,
             "scope": scope, "issuedAt": issued, "findings": findings, "issues": issues,

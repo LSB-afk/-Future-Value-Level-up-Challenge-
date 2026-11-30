@@ -20,24 +20,24 @@ def _without_lot_suffix(address):
 def building_status():
     available = bool(env_key(*KEY_NAMES) and env_key(*KAKAO_KEY_ENVS))
     return {"available": available, "source": SOURCE, "reason": "" if available else
-            "건축HUB 주소 조회가 연결되지 않았습니다. 보유한 건축물대장 PDF를 여기서 대조할 수 있습니다."}
+            "건축HUB 주소 조회 미연결. 보유 건축물대장 PDF 대조 가능"}
 
 
 def lookup_building(address):
     if not isinstance(address, str) or len(address) > 220:
-        raise DocumentRequestError(400, "점검할 주소를 확인해 주세요.")
+        raise DocumentRequestError(400, "점검 주소 확인 필요")
     address = _without_lot_suffix(" ".join(unicodedata.normalize("NFKC", address).split()))
     match = LOT_ADDRESS.match(address)
     target = _address_key(address)
     if not match or not target:
-        raise DocumentRequestError(400, "시·군·구와 도로명·건물번호 또는 지번을 포함해 주세요.")
+        raise DocumentRequestError(400, "시·군·구, 도로명·건물번호 또는 지번 포함 필요")
     status = building_status()
     if not status["available"]:
         raise DocumentRequestError(503, status["reason"])
     # A building-title query only needs the base address. Unit and floor are not sent to geocoding.
     pnu, _ = pnu_from_address(match.group(1))
     if not re.fullmatch(r"\d{10}[12]\d{8}", pnu):
-        raise DocumentRequestError(422, "정확한 지번을 찾지 못했습니다. 점검할 도로명주소 또는 지번을 확인해 주세요.")
+        raise DocumentRequestError(422, "정확한 지번 조회 실패 · 점검 대상 도로명주소 또는 지번 확인 필요")
     lot = {"sigunguCd": pnu[:5], "bjdongCd": pnu[5:10], "platGbCd": "1" if pnu[10] == "2" else "0",
            "bun": pnu[11:15], "ji": pnu[15:]}
     try:
@@ -47,9 +47,9 @@ def lookup_building(address):
             raise ValueError("provider response")
         count = int(root.findtext(".//body/totalCount") or "0")
     except Exception:
-        raise DocumentRequestError(502, "건축HUB에서 표제부를 조회하지 못했습니다. 잠시 후 다시 시도해 주세요.") from None
+        raise DocumentRequestError(502, "건축HUB 표제부 조회 실패 · 잠시 후 재시도") from None
     if count > 200:
-        raise DocumentRequestError(422, "이 지번의 표제부가 많아 범위를 확인할 수 없습니다. 해당 동의 대장 PDF를 대조해 주세요.")
+        raise DocumentRequestError(422, "이 지번의 표제부 다수 → 범위 확인 불가. 해당 동 대장 PDF 대조 필요")
 
     blocks = _units(address)["동"]
     records = []

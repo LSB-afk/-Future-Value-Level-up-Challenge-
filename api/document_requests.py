@@ -103,7 +103,7 @@ def _fingerprint(secret):
 
 
 def _invalid_token():
-    return DocumentRequestError(404, "서류 요청을 찾을 수 없거나 유효기간이 지났습니다.")
+    return DocumentRequestError(404, "서류 요청 없음 또는 유효기간 경과")
 
 
 def private_db_file(name):
@@ -111,7 +111,7 @@ def private_db_file(name):
     root = Path(os.environ.get("FITHOME_DOCUMENT_STORE") or Path.home() / ".fithome" / "document-requests").expanduser().resolve()
     repo = Path(__file__).resolve().parents[1]
     if root == repo or repo in root.parents:
-        raise DocumentRequestError(503, "서류 저장 경로를 서비스 공개 폴더 밖에 설정해 주세요.")
+        raise DocumentRequestError(503, "서류 저장 경로는 서비스 공개 폴더 밖으로 설정 필요")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     dbfile = root / name
     with os.fdopen(os.open(dbfile, os.O_RDWR | os.O_CREAT, 0o600), "rb"):
@@ -164,20 +164,20 @@ def _public(row):
 def _validate_requested(kinds):
     if (not isinstance(kinds, list) or not kinds or len(kinds) > len(KINDS) or
             any(not isinstance(k, str) or k not in KINDS for k in kinds) or len(set(kinds)) != len(kinds)):
-        raise DocumentRequestError(400, "요청할 서류 종류를 확인해 주세요.")
+        raise DocumentRequestError(400, "요청 서류 종류 확인 필요")
 
 
 def create_request(payload):
     address = payload.get("address")
     kinds = payload.get("requested", list(KINDS))
     if not isinstance(address, str) or not 4 <= len(address.strip()) <= 220 or any(ord(c) < 32 for c in address):
-        raise DocumentRequestError(400, "요청할 주택의 전체 주소를 입력해 주세요.")
+        raise DocumentRequestError(400, "요청 대상 주택 전체 주소 입력 필요")
     _validate_requested(kinds)
     owner, recipient = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     with _db() as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         if conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] >= MAX_REQUESTS:
-            raise DocumentRequestError(429, "서류 요청을 추가할 수 없습니다. 잠시 후 다시 시도해 주세요.")
+            raise DocumentRequestError(429, "서류 요청 추가 불가 · 잠시 후 재시도")
         conn.execute("INSERT INTO requests(owner,recipient,address,requested,expires) VALUES(?,?,?,?,?)",
                      (_fingerprint(owner), _fingerprint(recipient), address.strip(), json.dumps(kinds),
                       int(time.time()) + REQUEST_LIFETIME))
@@ -192,18 +192,18 @@ def _current_evidence(doc):
     today = _today()
     issues = []
     if doc.get("expiresOn") and doc["expiresOn"] < today.isoformat():
-        issues.append("문서에 표시된 유효기한이 지났습니다.")
+        issues.append("문서 표시 유효기한 경과")
     if doc["kind"] == "fixedDate" and doc.get("issuedAt"):
         age = (today - date.fromisoformat(doc["issuedAt"])).days
         if age > REGISTRY_FRESH_DAYS:
-            issues.append(f"핏홈은 선순위 변동을 반영하기 위해 최근 {REGISTRY_FRESH_DAYS}일 이내에 발급·작성한 자료를 사용합니다. 새 서류를 요청해 주세요.")
+            issues.append(f"핏홈은 선순위 변동 반영을 위해 최근 {REGISTRY_FRESH_DAYS}일 이내 발급·작성 자료만 사용 · 새 서류 요청 필요")
         elif age < 0:
-            issues.append("발급일이 미래 날짜입니다.")
+            issues.append("발급일이 미래 날짜")
     if doc["kind"] in {"nationalTax", "localTax"} and doc.get("issuedAt") and not doc.get("expiresOn"):
         # 납세증명서는 문서에 미래 유효기한이 있으면 그 기한이 우선하고, 없으면 발급일이 최근 기간 이내여야 한다.
         age = (today - date.fromisoformat(doc["issuedAt"])).days
         if age > REGISTRY_FRESH_DAYS:
-            issues.append(f"유효기한이 없는 납세증명서는 최근 {REGISTRY_FRESH_DAYS}일 이내에 발급한 것만 사용합니다. 새 증명서를 요청해 주세요.")
+            issues.append(f"유효기한 없는 납세증명서는 최근 {REGISTRY_FRESH_DAYS}일 이내 발급분만 사용 · 새 증명서 요청 필요")
     if issues:
         doc["status"] = "needs_review"
         doc["amount10k"] = None
@@ -263,9 +263,9 @@ def _consent(payload):
     """화면 체크박스와 별도로, 현재 문안 버전에 대한 동의가 요청에 담겼는지 서버가 확인한다."""
     consent = payload.get("consent")
     if not isinstance(consent, dict) or consent.get("agreed") is not True:
-        raise DocumentRequestError(400, "서류 제출 동의가 필요합니다. 동의 내용을 확인하고 동의해 주세요.")
+        raise DocumentRequestError(400, "서류 제출 동의 필요 · 동의 내용 확인 후 동의")
     if consent.get("version") != CONSENT_VERSION:
-        raise DocumentRequestError(400, "동의 문안이 바뀌었습니다. 페이지를 새로 고친 뒤 바뀐 내용을 확인하고 다시 동의해 주세요.")
+        raise DocumentRequestError(400, "동의 문안 변경됨 · 페이지 새로 고침 후 변경 내용 확인, 재동의 필요")
     return {"consentVersion": CONSENT_VERSION,
             "consentAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
@@ -273,18 +273,18 @@ def _consent(payload):
 def _pdf_lines(raw):
     """Run the installed text extractor in a short-lived process. No document is written to disk."""
     if not PDF_SLOTS.acquire(blocking=False):
-        raise DocumentRequestError(429, "다른 서류를 읽는 중입니다. 잠시 후 다시 제출해 주세요.")
+        raise DocumentRequestError(429, "다른 서류 판독 중 · 잠시 후 재제출")
     try:
         process = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--pdf-lines"],
                                  input=raw, capture_output=True, timeout=10)
     except subprocess.TimeoutExpired:
-        raise DocumentRequestError(422, "제한 시간 안에 읽지 못했습니다. 해당 서류만 담은 PDF로 제출해 주세요.") from None
+        raise DocumentRequestError(422, "제한 시간 내 판독 실패 · 해당 서류만 담은 PDF로 제출 필요") from None
     finally:
         PDF_SLOTS.release()
     if process.returncode == 3:
-        raise DocumentRequestError(503, "서버의 PDF 읽기 모듈을 사용할 수 없습니다.")
+        raise DocumentRequestError(503, "서버 PDF 판독 모듈 사용 불가")
     if process.returncode != 0:
-        raise DocumentRequestError(422, "PDF를 읽지 못했습니다. 잠금 없는 25쪽 이하의 원본 PDF로 제출해 주세요.")
+        raise DocumentRequestError(422, "PDF 판독 실패 · 잠금 없는 25쪽 이하 원본 PDF 제출 필요")
     return json.loads(process.stdout)
 
 
@@ -424,7 +424,7 @@ def _analyze(kind, address, pages):
                     entries.append(_evidence("entry", page_index, i + 1, raw))
     evidence.extend(entries)
     if not titles:
-        issues.append("문서 제목으로 요청한 서류 종류를 확인할 수 없습니다.")
+        issues.append("문서 제목으로 요청 서류 종류 확인 불가")
     expected = _address_key(address)
     # Only an entire address value is accepted. Prefixes, another unit and multiple targets do not match.
     matched = bool(addresses) and all(a == expected for a in addresses)
@@ -434,37 +434,37 @@ def _analyze(kind, address, pages):
     if not matched and building_match and whole_building:
         matched = True
         address_status = "whole_building"
-        notes.append("호수를 제외한 건물 주소가 일치하고, 원문에 건물 전체가 산정 범위로 표시되어 있습니다.")
+        notes.append("호수 제외 건물 주소 일치 · 원문에 건물 전체가 산정 범위로 표시")
     if kind in {"nationalTax", "localTax"}:
         address_status = "taxpayer_address"
-        notes.append("납세증명서 주소는 납세자 주소일 수 있습니다. 임대인과 납세자가 동일한지 원본으로 확인하세요.")
+        notes.append("납세증명서 주소는 납세자 주소일 수 있음 · 임대인과 납세자 동일 여부 원본 확인 필요")
     elif not matched:
-        issues.append("호수가 빠진 자료는 해당 건물 전체의 선순위 보증금 합계임을 원문에 명시하고 동·건물번호를 확인해 주세요."
-                      if building_match else "요청 주소와 같은 소재지를 원문에서 확인해 주세요.")
+        issues.append("호수 누락 자료는 해당 건물 전체 선순위 보증금 합계임을 원문에 명시하고 동·건물번호 확인 필요"
+                      if building_match else "요청 주소와 같은 소재지 원문 확인 필요")
     issued = dates[0] if dates and len(set(dates)) == 1 else None
     if not issued or issued > _today().isoformat():
-        issues.append("발급일이 없거나 여러 날짜이거나 미래 날짜입니다.")
+        issues.append("발급일 없음, 복수 날짜 또는 미래 날짜")
     expires = expiries[0] if expiries and len(set(expiries)) == 1 else None
     if expiries and (not expires or expires < _today().isoformat() or (issued and expires < issued)):
-        issues.append("문서의 유효기한을 확인할 수 없거나 이미 지났습니다.")
+        issues.append("문서 유효기한 확인 불가 또는 경과")
     amount = amounts[0] if len(amounts) == 1 else None
     if partial_total:
-        issues.append("일부 세대 또는 제외 금액을 나타내는 문구가 있어 건물 전체의 선순위 총액으로 반영할 수 없습니다.")
+        issues.append("일부 세대·제외 금액 문구 존재 → 건물 전체 선순위 총액 반영 불가")
     if kind == "fixedDate" and amount is None:
-        issues.append("선순위 보증금 총액을 한 줄로 확인할 수 없습니다. 개별 계약 행은 합산하지 않습니다.")
+        issues.append("선순위 보증금 총액 단일 행 확인 불가. 개별 계약 행은 합산 제외")
     if not any(any(line.strip() for line in page) for page in pages):
-        issues.insert(0, "이미지 PDF에서 텍스트를 읽지 못했습니다. 텍스트가 포함된 원본 PDF가 필요합니다.")
+        issues.insert(0, "이미지 PDF 텍스트 판독 불가 · 텍스트 포함 원본 PDF 필요")
     document_type = kind
     if kind == "fixedDate":
         if titles.intersection(_STATEMENT_TITLES):
             document_type = "landlordStatement"
-            notes.append("링크로 제출된 서류이며, 임대인이 작성하는 확인서 양식입니다. 제출자 신원과 선순위 금액은 공공기관이 확인한 것이 아닙니다.")
+            notes.append("링크로 제출된 서류 · 임대인 작성 확인서 양식. 제출자 신원·선순위 금액은 공공기관 미확인")
         elif titles:
             document_type = "fixedDateRecord"
         if amount is None and entries:
-            notes.append("금액이 적힌 원문 행입니다. 각 행의 순위와 현존 여부는 별도로 확인하세요.")
+            notes.append("금액 기재 원문 행. 각 행의 순위·현존 여부 별도 확인 필요")
     if len(evidence) > 45:
-        issues.append("여러 기록이 섞여 있습니다. 해당 물건의 서류를 따로 제출해 주세요.")
+        issues.append("복수 기록 혼재 · 해당 물건 서류만 별도 제출 필요")
     if issues:
         amount = None
     return _current_evidence({"kind": kind, "documentType": document_type, "notes": notes,
@@ -478,17 +478,17 @@ def submit_document(payload):
     with _db() as conn:
         row = _request(conn, payload, "recipient")
         if kind not in json.loads(row["requested"]):
-            raise DocumentRequestError(400, "이 요청에 포함된 서류를 선택해 주세요.")
+            raise DocumentRequestError(400, "이 요청에 포함된 서류 선택 필요")
     consent = _consent(payload)
     data = payload.get("fileBase64")
     if not isinstance(data, str) or len(data) > ((MAX_PDF_BYTES + 2) // 3) * 4:
-        raise DocumentRequestError(413, "서류 하나당 4MB 이하 PDF를 제출해 주세요.")
+        raise DocumentRequestError(413, "서류당 4MB 이하 PDF 제출 필요")
     try:
         raw = base64.b64decode(data, validate=True)
     except (ValueError, binascii.Error):
-        raise DocumentRequestError(400, "파일 형식이 올바르지 않습니다.") from None
+        raise DocumentRequestError(400, "파일 형식 오류") from None
     if len(raw) > MAX_PDF_BYTES or not raw.startswith(b"%PDF-"):
-        raise DocumentRequestError(400, "4MB 이하 PDF 파일을 제출해 주세요.")
+        raise DocumentRequestError(400, "4MB 이하 PDF 파일 제출 필요")
     fingerprint = hashlib.sha256(raw).hexdigest()
     with _db() as conn:
         cached = conn.execute("SELECT detail FROM documents WHERE request_id=? AND kind=? AND fingerprint=?",
@@ -517,12 +517,12 @@ def review_request(payload):
         row = _request(conn, payload, "owner")
         kind, fingerprint = payload.get("kind"), payload.get("fingerprint")
         if not isinstance(kind, str) or kind not in KINDS or not isinstance(fingerprint, str):
-            raise DocumentRequestError(400, "확인할 문서를 지정해 주세요.")
+            raise DocumentRequestError(400, "확인 대상 문서 지정 필요")
         doc = next((d for d in _owner_view(conn, row)["documents"] if d["kind"] == kind), None)
         if not doc or doc["fingerprint"] != fingerprint:
-            raise DocumentRequestError(409, "서류가 변경되었습니다. 최신 자료를 다시 확인해 주세요.")
+            raise DocumentRequestError(409, "서류 변경됨 · 최신 자료 재확인 필요")
         if doc["status"] not in {"ready", "confirmed"}:
-            raise DocumentRequestError(422, "주소·발급일과 필요한 원문을 대조할 수 있는 서류가 필요합니다.")
+            raise DocumentRequestError(422, "주소·발급일·필요 원문 대조 가능한 서류 필요")
         doc["status"] = "confirmed"
         conn.execute("UPDATE documents SET detail=? WHERE request_id=? AND kind=?",
                      (json.dumps(doc, ensure_ascii=False), row["id"], kind))

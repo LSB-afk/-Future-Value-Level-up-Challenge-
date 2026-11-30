@@ -226,8 +226,6 @@
 .grade-safe .fh-grade-badge { background: var(--fh-safe); }
 .grade-caution .fh-grade-badge { background: var(--fh-caution); }
 .grade-danger .fh-grade-badge { background: var(--fh-danger); }
-.grade-check .fh-grade-badge { background: var(--fh-check); }
-.grade-check .fh-grade-badge span { font-size: 17px; }
 .fh-check-reasons { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--fh-check-soft); color: #374151; font-size: 13px; line-height: 1.55; }
 .fh-check-reasons b { font-weight: 600; }
 .fh-grade-text { min-width: 0; display: grid; gap: 6px; justify-items: start; }
@@ -593,3 +591,69 @@
   .fh-doc li { flex-direction: column; align-items: flex-start; }
   .fh-report-cta { flex-direction: column; align-items: stretch; }
 }
+
+/* ============================================================
+   ERP 레이어 — 판정 리포트
+   ============================================================ */
+.fh-report, .fh-listings, .fh-report-cta, .fh-fold, .weights-details, .fh-toast {
+  --fh-ink: #17212b;
+  --fh-muted: #5b6776;
+  --fh-line: #d5dce4;
+  --fh-soft: #f3f5f8;
+  --fh-brand: #0f766e;
+  --fh-brand-strong: #0b5c56;
+  --fh-brand-soft: #e3f1ef;
+}
+.fh-report-body { background: #f3f5f8; }
+.fh-card { padding: 0 16px 14px; border-radius: 4px; }
+.fh-card.fh-tabcard { padding-bottom: 0; }
+.fh-card > h3:first-child, .fh-card > .fh-card-head:first-child {
+  margin: 0 -16px 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--fh-line);
+  background: #eef1f5;
+  border-radius: 4px 4px 0 0;
+}
+.fh-card h3 { font-size: 14px; font-weight: 700; }
+.fh-summary { padding-top: 14px; }
+.fh-summary h3 { font-size: 17px; }
+.fh-btn { border-radius: 4px; }
+.fh-tabs { border-radius: 4px 4px 0 0; background: #eef1f5; }
+.fh-tabs button.is-active { border-bottom-color: var(--fh-brand); color: var(--fh-brand-strong); font-weight: 700; background: #fff; }
+.fh-tabcard { padding: 0; }
+
+/* 판정 건수: 상태색 상단 띠의 KPI 타일 */
+.fh-count { border-radius: 4px; border-top-width: 3px; }
+.fh-count.is-pass { border-top-color: var(--fh-safe); }
+.fh-count.is-caution { border-top-color: var(--fh-caution); }
+.fh-count.is-danger { border-top-color: var(--fh-danger); }
+.fh-count.is-unknown { border-top-color: var(--fh-unknown); }
+.fh-count strong { font-size: 26px; font-weight: 700; }
+
+/* 수치 */
+.fh-numbers div { border-radius: 4px; background: #fff; border: 1px solid var(--fh-line); }
+.fh-numbers dd, .fh-count strong, .fh-table td, .fh-grade-badge span { font-variant-numeric: tabular-nums; }
+.fh-numbers dd { font-size: 16px; font-weight: 700; }
+.fh-table th { background: #eef1f5; font-weight: 700; }
+.fh-tags span, .fh-chip, [class^="r-"] { border-radius: 3px; }
+.fh-notice { font-size: 11px; }
+.fh-card:not(.fh-tabcard):not(:has(> .fh-card-head:first-child, > h3:first-child)) { padding-top: 14px; }
+
+/* 판정 등급: 원형 배지 → 결재 도장형 상태 스탬프 */
+.fh-grade-badge {
+  --stamp: var(--fh-check);
+  --stamp-soft: var(--fh-check-soft);
+  width: auto;
+  min-width: 96px;
+  height: auto;
+  padding: 10px 14px;
+  border: 2px solid var(--stamp);
+  border-radius: 4px;
+  background: var(--stamp-soft) !important;
+  color: var(--stamp);
+}
+.fh-grade-badge span { font-size: 18px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap; }
+.fh-grade-badge small { margin-top: 4px; padding-top: 4px; border-top: 1px solid currentColor; font-size: 11px; font-weight: 600; opacity: 0.85; }
+.grade-safe .fh-grade-badge { --stamp: var(--fh-safe); --stamp-soft: var(--fh-safe-soft); }
+.grade-caution .fh-grade-badge { --stamp: var(--fh-caution); --stamp-soft: var(--fh-caution-soft); }
+.grade-danger .fh-grade-badge { --stamp: var(--fh-danger); --stamp-soft: var(--fh-danger-soft); }

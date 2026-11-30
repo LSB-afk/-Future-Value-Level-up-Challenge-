@@ -30,9 +30,9 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       cache: "no-store", body: JSON.stringify(payload),
     });
     let data;
-    try { data = await response.json(); } catch { throw new Error("서류 서버에 연결할 수 없어요. 잠시 후 다시 시도하세요."); }
+    try { data = await response.json(); } catch { throw new Error("서류 서버 연결 실패 · 잠시 후 재시도"); }
     if (!response.ok || data.ok === false) {
-      const error = new Error(data.error || "서류 요청을 처리할 수 없어요.");
+      const error = new Error(data.error || "서류 요청 처리 실패");
       error.status = response.status;
       throw error;
     }
@@ -43,7 +43,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
     if (providerCheck) return;
     providerCheck = post("registry/status", {}).then((result) => {
       provider = result;
-    }).catch(() => { provider = { available: false, reason: "등기부 조회 연결 상태를 확인하지 못했어요." }; })
+    }).catch(() => { provider = { available: false, reason: "등기부 조회 연결 상태 확인 실패" }; })
       .finally(() => {
         const area = document.querySelector("[data-registry-provider]");
         if (area) area.innerHTML = providerOptions();
@@ -72,8 +72,8 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
 
   function providerOptions() {
     const busy = state().busy ? "disabled" : "";
-    return provider?.available ? `<p class="fh-sub">연동 기관의 요금제에 따라 주소 검색에도 비용이 발생할 수 있어요. 등기부를 유료 열람하기 전에는 별도로 동의를 받아요.</p><button type="button" class="fh-btn" data-intake="search" ${busy}>이 주소로 등기 검색</button>`
-        : `<p class="fh-sub">${esc(provider?.reason || "등기부 조회 연결 상태를 확인하고 있어요.")} 등기부 PDF를 올리면 주소·발급일·채권최고액을 읽어와요.</p>`;
+    return provider?.available ? `<p class="fh-sub">연동 기관 요금제에 따라 주소 검색에도 비용 발생 가능 · 유료 열람 전 별도 동의 필요</p><button type="button" class="fh-btn" data-intake="search" ${busy}>이 주소로 등기 검색</button>`
+        : `<p class="fh-sub">${esc(provider?.reason || "등기부 조회 연결 상태 확인 중")} · 등기부 PDF 업로드 시 주소·발급일·채권최고액 추출</p>`;
   }
 
   function registryEvidence() {
@@ -95,7 +95,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       <div data-registry-provider>${providerOptions()}</div>
       ${s.results.length ? `<form data-intake-form="fetch" class="fh-form">
         <label class="fh-field"><span>열람할 부동산</span><select name="propertyId" required>
-          <option value="">주소·동·호와 부동산 종류를 확인해 선택하세요</option>
+          <option value="">주소·동·호·부동산 종류 확인 후 선택</option>
           ${s.results.map(item => `<option value="${esc(item.id)}">${esc(item.address)} · ${esc(item.kind || "")} ${esc(item.propertyId || "")}</option>`).join("")}
         </select></label>
         <label class="fh-inline"><input type="checkbox" name="consent" required>선택한 주소·동·호를 확인했고 유료 열람에 동의합니다.</label>
@@ -114,7 +114,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
         ${result.reason ? `<p class="fh-sub">${esc(result.reason)}</p>` : ""}
         ${evidence(result.evidence)}
         ${s.review && canApply ? `<button type="button" class="fh-btn primary" data-intake="apply-registry" ${busy}>원문·주소 확인 후 근저당 반영</button>` : ""}
-        ${!canApply ? `<p>원문과 대상 주소를 확인한 뒤 정보 입력에서 직접 기록할 수 있어요.</p>` : ""}
+        ${!canApply ? `<p>원문·대상 주소 확인 후 정보 입력에서 직접 기록 가능</p>` : ""}
       </article>` : ""}
       <button type="button" class="fh-btn" data-action="tab" data-tab="registry">등기부 값 직접 입력</button>
     </section>`;
@@ -143,12 +143,12 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       const needTax = v.checks.some(c => c.id === "taxArrears" && c.result !== "danger" && c.evidence !== "document");
       return `<section class="fh-doc-intake" data-intake-panel="landlord">
         <h4 class="fh-group">집주인에게 남은 서류 한 번에 요청</h4>
-        ${s.expired ? "<p>기존 요청의 유효기간이 지났어요. 필요한 서류를 다시 요청하세요.</p>" : ""}
+        ${s.expired ? "<p>기존 요청 유효기간 만료 · 필요 서류 재요청 필요</p>" : ""}
         <form class="fh-form" data-intake-form="create">
           <fieldset><legend>집주인에게 받을 자료</legend>
             ${Object.entries(kinds).map(([kind, label]) => `<label class="fh-inline"><input type="checkbox" name="kind" value="${kind}" ${kind === "fixedDate" ? (multi ? "checked disabled" : "") : (kind === "moveIn" ? multi || outstanding("moveIn") : needTax || !multi) ? "checked" : ""}>${esc(label)}</label>`).join("")}
           </fieldset>
-          <p class="fh-sub">국세·지방세는 집주인이 발급받은 PDF를 여기에 제출해요. 전입세대확인서는 방문 발급한 서류를 제출해야 해요. 이미지로만 스캔한 서류는 원문을 자동으로 읽을 수 없어요.</p>
+          <p class="fh-sub">국세·지방세: 집주인 발급 PDF 제출 · 전입세대확인서: 방문 발급 서류 제출 필요 · 이미지 스캔본은 원문 자동 판독 불가</p>
           <button class="fh-btn primary" type="submit" ${busy}>서류 요청 링크 만들기</button>
         </form></section>`;
     }
@@ -159,8 +159,8 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
     const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
     return `<section class="fh-doc-intake" data-intake-panel="landlord">
       <h4 class="fh-group">집주인 서류 요청·확인</h4>
-      <p class="fh-sub">집주인에게 아래 제출 링크를 공유하세요. 만료 ${esc(new Date(record.expiresAt).toLocaleDateString("ko-KR"))}</p>
-      ${localOnly ? '<p class="fh-status">현재 로컬 서버의 링크는 이 컴퓨터에서만 열립니다. 다른 기기에서 제출받으려면 외부에서 접속 가능한 핏홈 주소가 필요합니다.</p>' : ""}
+      <p class="fh-sub">집주인 제출 링크(아래) 공유 필요 · 만료 ${esc(new Date(record.expiresAt).toLocaleDateString("ko-KR"))}</p>
+      ${localOnly ? '<p class="fh-status">로컬 서버 링크는 이 컴퓨터에서만 접속 가능 · 다른 기기 제출 접수 시 외부 접속 가능한 핏홈 주소 필요</p>' : ""}
       <label class="fh-field"><span>집주인 제출 링크</span><input readonly value="${esc(link.href)}" data-recipient-link></label>
       <div class="fh-actions"><button type="button" class="fh-btn" data-intake="copy-link">제출 링크 복사</button>
       <button type="button" class="fh-btn" data-intake="refresh" ${busy}>접수함 새로고침</button></div>
@@ -177,7 +177,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
             ${kind === "fixedDate" ? `<p>${esc(documentLabel(doc))} · 선순위 보증금 합계 <strong>${esc(amountLabel(doc.amount10k))}</strong></p>` : ""}
             ${(doc.issues || []).map(issue => `<p class="fh-sub">${esc(issue)}</p>`).join("")}
             ${(doc.notes || []).map(note => `<p class="fh-sub">${esc(note)}</p>`).join("")}
-            ${doc.status === "needs_review" && kind === "fixedDate" ? "<p>집주인에게 같은 제출 링크로 보완을 요청하세요. 건물 전체 선순위 보증금 합계와 기준일이 명시된 자료가 필요해요. 확정일자 자료의 개별 계약 금액만으로는 현재 선순위 총액을 확인할 수 없어요.</p>" : ""}
+            ${doc.status === "needs_review" && kind === "fixedDate" ? "<p>보완 필요 · 같은 제출 링크로 집주인에게 재요청 · 건물 전체 선순위 보증금 합계·기준일 명시 자료 필요 · 확정일자 자료의 개별 계약 금액만으로는 현재 선순위 총액 확인 불가</p>" : ""}
             ${evidence(doc.evidence)}
             ${doc.status === "ready" ? `<button type="button" class="fh-btn primary" data-intake="confirm" data-kind="${esc(kind)}" data-fingerprint="${esc(doc.fingerprint)}" ${busy}>${kind === "fixedDate" ? "주소·원문·총액 확인 후 판정에 반영" : kind === "nationalTax" || kind === "localTax" ? "원문 확인 후 체납 판정에 반영" : "원문 확인 완료"}</button>` : ""}` : ""}
           </article>`;
@@ -313,13 +313,13 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
 
   function buildingLookupControls() {
     if (buildingProvider?.available) return `<button type="button" class="fh-btn" data-intake="lookup-building" ${state().busy ? "disabled" : ""}>이 주소의 건축물 정보 조회</button>`;
-    return `<p class="fh-sub">${esc(buildingProvider?.reason || "건축물 정보 연결 상태를 확인하고 있어요.")}</p>`;
+    return `<p class="fh-sub">${esc(buildingProvider?.reason || "건축물 정보 연결 상태 확인 중")}</p>`;
   }
 
   function buildingLookup() {
     if (!buildingCheck) {
       buildingCheck = post("building-register/status", {}).then(result => { buildingProvider = result; })
-        .catch(() => { buildingProvider = { available: false, reason: "건축물 정보에 연결할 수 없어요. 보유한 대장 PDF를 대조할 수 있어요." }; })
+        .catch(() => { buildingProvider = { available: false, reason: "건축물 정보 연결 실패 · 보유 대장 PDF 대조 가능" }; })
         .finally(() => {
           const area = document.querySelector("[data-building-provider]");
           if (area) area.innerHTML = buildingLookupControls();
@@ -329,8 +329,8 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
     return `<div data-building-provider>${buildingLookupControls()}</div>
       ${result ? `<div class="fh-list"><p>${esc(result.source)} · 조회 ${esc(new Date(result.checkedAt).toLocaleString("ko-KR"))}</p>
         ${(result.records || []).map(rec => `<article class="fh-item"><strong>${esc([rec.buildingName, rec.dongName].filter(Boolean).join(" ") || "건축물 표제부")}</strong>
-          <p>${esc(rec.address)}</p><p>주용도 ${esc(rec.mainUse || "미확인")} · 사용승인일 ${esc(rec.approvedAt || "미확인")}</p></article>`).join("") || "<p>일치하는 건축물 정보를 찾지 못했어요.</p>"}
-        <p class="fh-sub">위반건축물 표기는 건축물대장 원문에서 확인하세요.</p></div>` : ""}`;
+          <p>${esc(rec.address)}</p><p>주용도 ${esc(rec.mainUse || "미확인")} · 사용승인일 ${esc(rec.approvedAt || "미확인")}</p></article>`).join("") || "<p>일치 건축물 정보 없음</p>"}
+        <p class="fh-sub">위반건축물 표기는 건축물대장 원문 확인 필요</p></div>` : ""}`;
   }
 
   function pdfPanel(kind) {
@@ -341,8 +341,8 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
     const violationHistory = records.map(row => {
       const scope = ({building: "건물 대장", unit: "전유부"})[row.scope] || "대장";
       return row.resolutionIssuedAt
-        ? `<p class="fh-sub">위반 표기 재확인 완료 · ${esc(scope)} ${esc(row.issuedAt)} 위반 표기, ${esc(row.resolutionIssuedAt)} 해당 없음 표기를 직접 대조했어요.</p>`
-        : `<p class="fh-status">위반건축물 표기 확인 · ${esc(row.issuedAt)} 발급 ${esc(scope)} 기준. 현재 해소 여부는 확인이 필요해요.</p>`;
+        ? `<p class="fh-sub">위반 표기 재확인 완료 · ${esc(scope)} · 위반 표기 ${esc(row.issuedAt)} · 해당 없음 표기 ${esc(row.resolutionIssuedAt)} 직접 대조</p>`
+        : `<p class="fh-status">위반건축물 표기 확인 · ${esc(scope)} · 발급 ${esc(row.issuedAt)} 기준 · 현재 해소 여부 확인 필요</p>`;
     }).join("");
     const label = kind === "building" ? serviceTitles[kind] : "중개대상물 확인·설명서";
     const display = data ? `<article class="fh-item">
@@ -353,14 +353,14 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       ${[...(data.issues || []), ...(data.notes || [])].map(note => `<p class="fh-sub">${esc(note)}</p>`).join("")}
       ${evidence(data.evidence)}
       ${data.status === "ready" ? `<button type="button" class="fh-btn primary" data-intake="confirm-check" data-kind="${kind}">원문 대조 기록 저장</button>` : ""}
-      ${data.status === "reviewed" ? `<small>사용자 대조일 ${esc(data.reviewedAt)}${data.evidence ? "" : " · 원문 줄을 다시 보려면 PDF를 올려 주세요."}</small>` : ""}
+      ${data.status === "reviewed" ? `<small>사용자 대조일 ${esc(data.reviewedAt)}${data.evidence ? "" : " · 원문 줄 재조회 시 PDF 재업로드 필요"}</small>` : ""}
     </article>` : "";
     return `<section class="fh-doc-intake" data-intake-panel="${kind}"><h4 class="fh-group">${serviceTitles[kind]}</h4>
       ${violationHistory}
-      ${kind === "building" ? buildingLookup() : "<p>확인·설명서에서 매물 주소와 작성일을 대조해요. 중개업 등록 상태와 공제 유효기간은 따로 확인해야 해요.</p>"}
+      ${kind === "building" ? buildingLookup() : "<p>확인·설명서의 매물 주소·작성일 대조 · 중개업 등록 상태·공제 유효기간은 별도 확인 필요</p>"}
       <form class="fh-form" data-intake-form="check-pdf" data-kind="${kind}"><label class="fh-field">
         <span>${label} PDF (최대 4MB)</span><input type="file" name="pdf" required accept=".pdf,application/pdf"></label>
-        <p class="fh-sub">텍스트가 포함된 PDF에서 원문 근거를 찾아요.</p>${demoNotice}
+        <p class="fh-sub">텍스트 포함 PDF에서 원문 근거 추출</p>${demoNotice}
         <button type="submit" class="fh-btn" ${s.busy ? "disabled" : ""}>PDF 원문 대조</button></form>${display}
       ${eligibleIndex >= 0 ? `<form class="fh-form" data-intake-form="resolve-violation">
         <label class="fh-inline"><input type="checkbox" name="consent" required>같은 범위의 대장에서 기존 위반 표기와 최신 ‘해당 없음’ 표기를 직접 대조했습니다.</label>
@@ -371,8 +371,8 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
     const v = verdict();
     let contents;
     if (kind === "identity") contents = `<div data-identity-host data-address="${esc(base().property.address)}" data-report-key="${esc(report())}"></div>`;
-    if (kind === "ownerId") contents = `<p>계약 상대의 신분증 원본과 등기부 소유자 이름을 대조하세요. 대리인 계약은 위임장과 인감증명서도 확인하세요.</p>
-      <p class="fh-sub">신청자 본인인증으로 임대인의 소유권이나 대리권을 확인할 수 없어요.</p>`;
+    if (kind === "ownerId") contents = `<p>계약 상대 신분증 원본·등기부 소유자 이름 대조 필요 · 대리인 계약 시 위임장·인감증명서 확인 필요</p>
+      <p class="fh-sub">신청자 본인인증으로 임대인 소유권·대리권 확인 불가</p>`;
     if (kind === "price") contents = `<dl class="fh-numbers">
       <div><dt>집값 기준</dt><dd>${esc(v.ltv.priceLabel || "미확인")}</dd></div>
       <div><dt>집값 · ${esc(v.ltv.priceSourceLabel || "근거 미확인")}</dt><dd>${esc(money(v.ltv.price10k))}</dd></div>
@@ -380,7 +380,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       ${v.depositGuide.marketSourceLabel ? `<p class="fh-sub">${esc(v.depositGuide.marketSourceLabel)}</p>` : ""}
       <button class="fh-btn" type="button" data-action="tab" data-tab="registry">가격 근거 직접 입력</button>`;
     if (kind === "guarantee") contents = `<p><strong>핏홈 예상 · ${esc(v.guarantees.statusLabel)}</strong></p>
-      <p>${esc([...v.guarantees.blockers, ...v.guarantees.unknowns].join(" · ") || "보증기관의 심사 결과를 별도로 확인해야 해요.")}</p>
+      <p>${esc([...v.guarantees.blockers, ...v.guarantees.unknowns].join(" · ") || "보증기관 심사 결과 별도 확인 필요")}</p>
       <button class="fh-btn" type="button" data-action="tab" data-tab="support">보증 상품별 조건 확인</button>`;
     return `<section class="fh-doc-intake" data-intake-panel="${kind}">${kind === "identity" ? "" : `<h4 class="fh-group">${serviceTitles[kind]}</h4>`}${contents}</section>`;
   }
@@ -457,11 +457,11 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
 
   const maxPdfSize = 4 * 1024 * 1024;
   async function encodePdf(file) {
-    if (!file || !file.size || file.size > maxPdfSize || await file.slice(0, 5).text() !== "%PDF-") throw new Error("텍스트가 포함된 4MB 이하 PDF를 선택하세요.");
+    if (!file || !file.size || file.size > maxPdfSize || await file.slice(0, 5).text() !== "%PDF-") throw new Error("PDF 재선택 필요(텍스트 포함·4MB 이하)");
     return new Promise((resolve,reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result.split(",")[1]);
-      reader.onerror = () => reject(new Error("PDF를 읽지 못했어요. 다시 선택하세요."));
+      reader.onerror = () => reject(new Error("PDF 읽기 실패 · 재선택 필요"));
       reader.readAsDataURL(file);
     });
   }
@@ -487,14 +487,14 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       event.preventDefault();
       const data = new FormData(form);
       if (action !== "address" && addressNeedsSaving()) {
-        toast("먼저 점검 주소·주택 유형을 적용하세요.");
+        toast("점검 주소·주택 유형 우선 적용 필요");
         return;
       }
       const currentAddress = base().property.address;
       const button = event.submitter || form.querySelector("[type=submit]");
       if (action === "resolve-violation") {
         if (data.get("consent") !== "on") return;
-        await run(button, "대조 결과를 저장하고 있어요.", async (key, local) => {
+        await run(button, "대조 결과 저장 중", async (key, local) => {
           const doc = local.pdfChecks?.building;
           const records = violationRecords(key, currentAddress);
           const index = resolutionIndex(records, doc);
@@ -506,17 +506,17 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       } else if (action === "extend") {
         const record = request();
         const requested = data.getAll("kind");
-        if (!record || !requested.length) { toast("추가할 서류를 선택하세요."); return; }
-        await run(button, "같은 링크에 서류를 추가하고 있어요.", async (key, local) => {
+        if (!record || !requested.length) { toast("추가 서류 선택 필요"); return; }
+        await run(button, "같은 링크에 서류 추가 중", async (key, local) => {
           const result = await post("document-requests/extend", {ownerToken: record.ownerToken, requested});
           local.submitted = result;
           store.set(key + ".documentRequest", {...record, requested: result.requested});
-          local.message = "기존 제출 링크에서 추가한 서류를 받을 수 있어요.";
+          local.message = "기존 제출 링크로 추가 서류 접수 가능";
         });
       } else if (action === "check-pdf") {
         const kind = form.dataset.kind;
         if (!["building", "broker"].includes(kind)) return;
-        await run(button, "주소와 PDF 원문을 대조하고 있어요.", async (key, local) => {
+        await run(button, "주소·PDF 원문 대조 중", async (key, local) => {
           const result = await post("document-checks/read", {
             address: currentAddress, kind, fileBase64: await encodePdf(data.get("pdf")),
           });
@@ -527,14 +527,14 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       } else if (action === "address") {
         const address = String(data.get("address") || "").trim();
         if (!address) return;
-        await run(button, "점검 주소를 적용하고 있어요.", async (key, local) => {
+        await run(button, "점검 주소 적용 중", async (key, local) => {
           await saveAddress(address, data.get("housingType"));
           delete local.draft;
         });
       } else if (action === "create") {
         const requested = [...new Set([...(verdict().property.housingType === "multi" ? ["fixedDate"] : []), ...data.getAll("kind")])];
-        if (!requested.length) { toast("요청할 서류를 한 가지 이상 선택하세요."); return; }
-        await run(button, "요청 링크를 만들고 있어요.", async (key, local) => {
+        if (!requested.length) { toast("요청 서류 1종 이상 선택 필요"); return; }
+        await run(button, "요청 링크 생성 중", async (key, local) => {
           const result = await post("document-requests/create", { address: currentAddress, requested, ...identityFields() });
           store.set(key + ".documentRequest", { ownerToken: result.ownerToken, recipientToken: result.recipientToken, requested: result.requested, expiresAt: result.expiresAt, address: result.address });
           local.expired = false; local.submitted = null;
@@ -542,12 +542,12 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
           if (key === report()) await recalculate();
         });
       } else if (action === "upload" || action === "fetch") {
-        await run(button, "등기부를 확인하고 있어요.", async (key, local) => {
+        await run(button, "등기부 확인 중", async (key, local) => {
           local.review = null;
           if (action === "upload") {
             local.review = await post("registry/upload", {address: currentAddress, fileBase64: await encodePdf(data.get("pdf"))});
           } else {
-            if (data.get("consent") !== "on") throw new Error("유료 열람 동의가 필요해요.");
+            if (data.get("consent") !== "on") throw new Error("유료 열람 동의 필요");
             const propertyId = data.get("propertyId");
             local.results = []; // 유료 열람 재전송 방지. 다시 검색하면 새 선택을 받을 수 있다.
             // 같은 선택의 재전송이 두 번 과금되지 않게 요청 번호를 붙인다(서버가 영속 기록으로 막는다).
@@ -564,13 +564,13 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
       if (!t) return;
       const action = t.dataset.intake;
       if (addressNeedsSaving() && ["search", "apply-registry", "confirm", "confirm-check", "lookup-building"].includes(action)) {
-        toast("먼저 점검 주소·주택 유형을 적용하세요.");
+        toast("점검 주소·주택 유형 우선 적용 필요");
         return;
       }
       const address = base().property.address;
       const record = request();
       if (action === "copy-link") { await copyText(node.querySelector("[data-recipient-link]").value); return; }
-      await run(t, "서류 요청을 처리하고 있어요.", async (key, local) => {
+      await run(t, "서류 요청 처리 중", async (key, local) => {
         if (action === "lookup-building") {
           local.buildingLookup = null;
           local.buildingLookup = await post("building-register/lookup", { address });
@@ -588,12 +588,12 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
             savePositive(key, address, doc, reviewedAt);
             if (key === report()) await recalculate();
           }
-          local.message = "이 매물에 PDF 원문 대조 기록을 저장했어요.";
+          local.message = "이 매물 PDF 원문 대조 기록 저장 완료";
         } else if (action === "search") {
           const result = await post("registry/search", { address });
           local.results = result.items || [];
           local.review = null;
-          if (!local.results.length) local.message = "이 주소의 검색 결과가 없어요. 도로명·건물번호와 동·호를 확인하세요.";
+          if (!local.results.length) local.message = "이 주소 검색 결과 없음 · 도로명·건물번호·동·호 확인 필요";
         } else if (action === "apply-registry") {
           const item = local.review;
           if (!item || item.reviewRequired || !Number.isFinite(item.mortgageMax10k)) return;
@@ -604,7 +604,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
           store.set(key + ".edits", { ...e, mortgageUnknown: false, mortgageMax10k: item.mortgageMax10k, issuedAt: item.issuedAt || "" });
           store.set(key + ".registryEvidence", { address: item.address, selectedAddress: item.selectedAddress, source: item.source, mortgageMax10k: item.mortgageMax10k, evidence: item.evidence, issuedAt: item.issuedAt, evidenceId: item.evidenceId || null });
           local.review = null;
-          if (key === report()) { await recalculate(); toast("등기부 금액을 판정에 반영했어요."); }
+          if (key === report()) { await recalculate(); toast("등기부 금액 판정 반영 완료"); }
         } else if (action === "refresh") {
           if (!record) return;
           await refresh(record.ownerToken, local);
@@ -620,7 +620,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
             }
             throw error;
           }
-          if (key === report()) { await recalculate(); toast("서류 확인 결과를 판정에 반영했어요."); }
+          if (key === report()) { await recalculate(); toast("서류 확인 결과 판정 반영 완료"); }
         }
       });
     });

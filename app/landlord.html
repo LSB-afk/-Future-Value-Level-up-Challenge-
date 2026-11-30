@@ -16,8 +16,8 @@
       <span class="brand" lang="en">FitHome</span>
       <h1>임대인 서류 제출</h1>
     </header>
-    <noscript>서류를 제출하려면 브라우저에서 자바스크립트를 켜 주세요.</noscript>
-    <div id="notice" role="status">요청 내용을 불러오는 중입니다.</div>
+    <noscript>서류 제출에 자바스크립트 활성화 필요</noscript>
+    <div id="notice" role="status">요청 내용 조회 중</div>
     <button type="button" id="retry" hidden>다시 불러오기</button>
     <form id="request" hidden>
       <p id="demo-notice" class="error" hidden>시연용 서버예요. 실제 개인 서류는 올리지 말고 예시 서류로만 시험해 주세요.</p>
@@ -31,7 +31,7 @@
           <h2 id="documents-title">제출 서류</h2>
           <span id="count" class="count"></span>
         </div>
-        <p class="muted">서류마다 PDF 한 개(최대 4MB)를 선택하세요. 주소와 발급일이 보이는 파일을 사용하고, 주민등록번호 뒷자리 등 점검에 필요 없는 정보는 가려 주세요.</p>
+        <p class="muted">서류별 PDF 1개(최대 4MB) 선택 · 주소·발급일 식별 가능 파일 사용 · 주민등록번호 뒷자리 등 점검 불필요 정보 가림 처리</p>
         <div id="documents"></div>
       </section>
       <section class="document" aria-labelledby="consent-title">

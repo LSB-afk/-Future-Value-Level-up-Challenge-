@@ -1,10 +1,12 @@
-# MoveValue - 국토교통 서비스 발굴 경연 작업공간
+# 핏홈 · 서울 아파트 매칭과 전세 위험 점검
 
-`MoveValue`는 주거비, 이동시간, 대중교통 접근성, 생활 SOC, 안전·환경 지표를 함께 계산해 국민이 체감할 수 있는 생활권 선택을 돕는 국토교통 데이터 기반 서비스 모델입니다.
+`fithome` 또는 `develop` 브랜치를 내려받아 저장소 폴더에서 아래 명령을 실행합니다.
 
-**라이브 데모**: <https://lsb-afk.github.io/-Future-Value-Level-up-Challenge-/> — 설치 없이 브라우저에서 바로 실행됩니다(Pyodide로 Python API를 브라우저 안에서 구동). 첫 접속 시 엔진 로딩에 10초 정도 걸립니다.
+```bash
+python3 api/movevalue_api.py --port 5175
+```
 
-라이브 데모 재배포는 `python3 scripts/build_pages.py`로 `site/`를 빌드한 뒤 `gh-pages` 브랜치에 푸시합니다(자세한 명령은 `scripts/build_pages.py` 도입부 주석 참고).
+실행 후 브라우저에서 [핏홈 추천 화면](http://127.0.0.1:5175/#recommend)을 엽니다. 기본 주소로 접속해도 추천 화면이 열립니다.
 
 ## 웹 서비스 구성
 
@@ -51,16 +53,6 @@
 - `architecture/`: 시스템 아키텍처, 데이터 흐름, 사용자 플로우, API 시퀀스, 배포·보안 다이어그램
 - `deliverables/`: 제출용 문서 산출물 저장 위치
 
-## API 웹 서비스 실행
-
-별도 패키지 설치 없이 Python 표준 라이브러리만 사용합니다.
-
-```bash
-python3 api/movevalue_api.py --port 5173
-```
-
-그 다음 브라우저에서 `http://127.0.0.1:5173/`를 엽니다.
-
 ## AI Agent (Claude API / 로컬 Ollama 연동)
 
 AI Agent는 세 가지 엔진으로 동작하며, 실행 환경에 따라 자동으로 선택됩니다.
@@ -77,14 +69,14 @@ Claude로 쓰려면:
 ```bash
 pip install anthropic
 echo 'ANTHROPIC_API_KEY=sk-ant-...' >> .env
-python3 api/movevalue_api.py --port 5173
+python3 api/movevalue_api.py --port 5175
 ```
 
 Ollama로 쓰려면 (키 불필요, 무료):
 
 ```bash
 ollama pull gemma4                       # 또는 OLLAMA_MODEL로 다른 모델 지정
-python3 api/movevalue_api.py --port 5173
+python3 api/movevalue_api.py --port 5175
 ```
 
 `GET /api/agent-status`로 현재 엔진을 확인할 수 있고, 대화 패널 상단에도 표시됩니다.
@@ -125,7 +117,7 @@ OLLAMA_MODEL=llama3.1:8b python3 api/eval_agent_ollama.py     # 바꾸기 전 �
 
 ```bash
 python3 -m pip install PyMuPDF
-python3 api/movevalue_api.py --host 127.0.0.1 --port 5173
+python3 api/movevalue_api.py --host 127.0.0.1 --port 5175
 ```
 
 | 항목 | 리포트에서 하는 일 | 운영 연결 |
@@ -163,7 +155,7 @@ export TMAP_APP_KEY="TMAP 대중교통 appKey"
 export TMAP_GENERAL_APP_KEY="TMAP 일반 appKey"
 export SEOUL_OPEN_API_KEY="서울 열린데이터광장 인증키"
 export MOLIT_SERVICE_KEY="공공데이터포털 일반 인증키"
-python3 api/movevalue_api.py --port 5173
+python3 api/movevalue_api.py --port 5175
 ```
 
 필요한 키 목록은 `.env.example`에 정리되어 있습니다. 실제 키는 `.env`에만 넣고 Git에 커밋하지 않습니다.

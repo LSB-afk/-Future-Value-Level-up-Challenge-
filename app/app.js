@@ -759,8 +759,8 @@ function applyVoiceWeights(transcript) {
   if (!weights) {
     const spoken = String(transcript || "").trim();
     state.voiceWeights.status = spoken
-      ? `인식: ${spoken} → 기준을 찾지 못했습니다. 통근, 예산, 생활, 안전처럼 말해보세요.`
-      : "상황을 다시 말해주세요. 통근, 예산, 생활, 안전 중 중요한 기준을 반영합니다.";
+      ? `인식: ${spoken} → 기준 미확인 (통근·예산·생활·안전 키워드 필요)`
+      : "음성 입력 없음 · 통근·예산·생활·안전 기준 재입력 필요";
     renderControls();
     return;
   }
@@ -799,13 +799,13 @@ function queueVoiceWeightAutoStop() {
 function startVoiceWeightRecognition() {
   const Recognition = speechRecognitionConstructor();
   if (!Recognition) {
-    state.voiceWeights.status = "이 브라우저는 음성 인식을 지원하지 않습니다. Chrome 또는 Edge에서 사용할 수 있습니다.";
+    state.voiceWeights.status = "음성 인식 미지원 브라우저 (Chrome·Edge 지원)";
     renderControls();
     return;
   }
 
   if (state.voiceWeights.listening) {
-    state.voiceWeights.status = "지금까지 말한 내용을 반영합니다.";
+    state.voiceWeights.status = "입력 내용 반영 중";
     renderControls();
     stopVoiceWeightRecognition();
     return;
@@ -823,9 +823,9 @@ function startVoiceWeightRecognition() {
     state.voiceWeights.listening = true;
     state.voiceWeights.transcript = "";
     state.voiceWeights.errorStatus = "";
-    state.voiceWeights.status = "듣는 중... 어떤 집을 찾고 있는지 자연스럽게 말해주세요.";
+    state.voiceWeights.status = "음성 수신 중 · 희망 주거 조건 입력";
     state.voiceWeights.maxTimer = window.setTimeout(() => {
-      state.voiceWeights.status = "충분히 들었습니다. 말한 내용을 반영합니다.";
+      state.voiceWeights.status = "수신 완료 · 입력 내용 반영 중";
       renderControls();
       stopVoiceWeightRecognition();
     }, VOICE_LISTENING_MAX_MS);
@@ -833,11 +833,11 @@ function startVoiceWeightRecognition() {
   };
   recognition.onerror = (event) => {
     const messages = {
-      "not-allowed": "마이크 권한이 필요합니다.",
-      "no-speech": "음성을 인식하지 못했습니다.",
-      "audio-capture": "마이크를 찾을 수 없습니다."
+      "not-allowed": "마이크 권한 필요",
+      "no-speech": "음성 인식 실패",
+      "audio-capture": "마이크 미확인"
     };
-    state.voiceWeights.errorStatus = messages[event.error] || "음성 인식에 실패했습니다.";
+    state.voiceWeights.errorStatus = messages[event.error] || "음성 인식 실패";
     state.voiceWeights.status = state.voiceWeights.errorStatus;
     state.voiceWeights.listening = false;
     clearVoiceWeightTimers();
@@ -850,7 +850,7 @@ function startVoiceWeightRecognition() {
     if (transcript) {
       applyVoiceWeights(transcript);
     } else {
-      state.voiceWeights.status = state.voiceWeights.errorStatus || "음성을 인식하지 못했습니다.";
+      state.voiceWeights.status = state.voiceWeights.errorStatus || "음성 인식 실패";
       renderControls();
     }
   };
@@ -883,7 +883,7 @@ function startVoiceWeightRecognition() {
     recognition.start();
   } catch {
     state.voiceWeights.listening = false;
-    state.voiceWeights.status = "이미 음성 인식이 실행 중입니다.";
+    state.voiceWeights.status = "음성 인식 실행 중";
     renderControls();
   }
 }
@@ -1010,14 +1010,14 @@ function seoulDongPartsFromText(...values) {
 function validateDestinationInput(value = state.destinationQuery, location = state.destinationLocation) {
   const text = String(value || "").trim();
   if (!text) {
-    return { ok: false, message: "목적지를 입력해주세요." };
+    return { ok: false, message: "목적지 입력 필요" };
   }
   const parts = seoulDongPartsFromText(text, location?.address, location?.roadAddress, location?.label);
   if (!parts.ok) {
-    return { ok: false, message: "서울특별시 + 구 + 동 또는 도로명까지 입력하거나 목록에서 선택해주세요." };
+    return { ok: false, message: "목적지 형식 오류 · 서울시 구·동 또는 도로명 주소 직접 입력 또는 목록에서 선택" };
   }
   if (location && location.selectable === false) {
-    return { ok: false, message: "구 단위가 아니라 동까지 선택해야 이동할 수 있습니다." };
+    return { ok: false, message: "구 단위 선택 불가 · 동 단위 선택 필요" };
   }
   return { ok: true, ...parts, message: "" };
 }
@@ -1445,7 +1445,7 @@ function bindLocationSuggestionList(target = "main") {
 
 function applyDataset(dataset) {
   if (!dataset || !Array.isArray(dataset.areas)) {
-    throw new Error("생활권 데이터 형식이 올바르지 않습니다.");
+    throw new Error("생활권 데이터 형식 오류");
   }
   state.neighborhoods = dataset.areas;
   state.apiMeta = dataset.meta || null;
@@ -1458,7 +1458,7 @@ function applyApartmentDataset(dataset) {
       ? dataset.features.filter((item) => item.type !== "cluster")
       : [];
   if (!candidates.length) {
-    throw new Error("아파트 후보 데이터 형식이 올바르지 않습니다.");
+    throw new Error("아파트 후보 데이터 형식 오류");
   }
   state.apartmentCandidates = candidates;
 }
@@ -3100,7 +3100,7 @@ function ensureLiveInfrastructure(selected) {
         requestId,
         isLoading: false,
         data: payload,
-        error: payload?.ok ? "" : (payload?.error || "생활 SOC 정보를 불러오지 못했습니다.")
+        error: payload?.ok ? "" : (payload?.error || "생활 SOC 정보 조회 실패")
       };
       renderInfrastructurePanel();
       renderMap();
@@ -3112,7 +3112,7 @@ function ensureLiveInfrastructure(selected) {
         requestId,
         isLoading: false,
         data: null,
-        error: error.message || "생활 SOC 정보를 불러오지 못했습니다."
+        error: error.message || "생활 SOC 정보 조회 실패"
       };
       renderInfrastructurePanel();
     });
@@ -3179,7 +3179,7 @@ function ensureLiveSafety(selected) {
         requestId,
         isLoading: false,
         data: payload,
-        error: payload?.ok ? "" : (payload?.error || "안전 시설 정보를 불러오지 못했습니다.")
+        error: payload?.ok ? "" : (payload?.error || "안전 시설 정보 조회 실패")
       };
       renderInfrastructurePanel();
       renderMap();
@@ -3191,7 +3191,7 @@ function ensureLiveSafety(selected) {
         requestId,
         isLoading: false,
         data: null,
-        error: error.message || "안전 시설 정보를 불러오지 못했습니다."
+        error: error.message || "안전 시설 정보 조회 실패"
       };
       renderInfrastructurePanel();
     });
@@ -3253,7 +3253,7 @@ function ensureLiveAir(selected) {
         requestId,
         isLoading: false,
         data: payload,
-        error: payload?.ok ? "" : (payload?.error || "대기환경 정보를 불러오지 못했습니다.")
+        error: payload?.ok ? "" : (payload?.error || "대기환경 정보 조회 실패")
       };
       renderInfrastructurePanel();
       renderMap();
@@ -3265,7 +3265,7 @@ function ensureLiveAir(selected) {
         requestId,
         isLoading: false,
         data: null,
-        error: error.message || "대기환경 정보를 불러오지 못했습니다."
+        error: error.message || "대기환경 정보 조회 실패"
       };
       renderInfrastructurePanel();
     });
@@ -3326,7 +3326,7 @@ function ensureLiveCctv(selected) {
         requestId,
         isLoading: false,
         data: payload,
-        error: payload?.ok ? "" : (payload?.error || "CCTV 정보를 불러오지 못했습니다.")
+        error: payload?.ok ? "" : (payload?.error || "CCTV 정보 조회 실패")
       };
       renderInfrastructurePanel();
       renderMap();
@@ -3338,7 +3338,7 @@ function ensureLiveCctv(selected) {
         requestId,
         isLoading: false,
         data: null,
-        error: error.message || "CCTV 정보를 불러오지 못했습니다."
+        error: error.message || "CCTV 정보 조회 실패"
       };
       renderInfrastructurePanel();
     });
@@ -3730,7 +3730,7 @@ function clusterPopup(feature) {
     ${escapeHtml(districts)} · ${formatNumber(feature.households)}세대<br>
     ${sale ? `<span class="popup-muted">${sale}</span><br>` : ""}
     <span class="popup-muted">${escapeHtml(samples)}</span><br>
-    <span class="popup-muted">확대하면 개별 단지로 표시됩니다.</span>
+    <span class="popup-muted">확대 시 개별 단지 표시</span>
   `;
 }
 
@@ -4051,7 +4051,7 @@ function renderDetailSubpanelState() {
   apartmentPanel?.classList.toggle("has-property-dashboard", showingPropertyDashboard);
 
   if (nodes.subpanelMeta) {
-    nodes.subpanelMeta.textContent = selected ? "" : "매칭 결과를 선택하세요";
+    nodes.subpanelMeta.textContent = selected ? "" : "매칭 결과 선택 필요";
   }
 }
 
@@ -4383,9 +4383,9 @@ function buildRuleBasedAiSummary(selected, detail) {
   ) {
     const minutes = Math.round(Number(route.summary?.totalMinutes || 0));
     if (minutes > 0 && minutes <= RULE_SUMMARY_COMMUTE_THRESHOLD_MINUTES) {
-      strengths.push(`자차 기준 약 ${formatNumber(minutes)}분으로 이동이 편리합니다.`);
+      strengths.push(`자차 통근 · 약 ${formatNumber(minutes)}분`);
     } else if (minutes > RULE_SUMMARY_COMMUTE_THRESHOLD_MINUTES) {
-      cautions.push(`자차 기준 약 ${formatNumber(minutes)}분이 소요되어 이동 부담이 있을 수 있습니다.`);
+      cautions.push(`자차 통근 · 약 ${formatNumber(minutes)}분 (이동 부담)`);
     }
   }
 
@@ -4397,11 +4397,11 @@ function buildRuleBasedAiSummary(selected, detail) {
     const priceText = formatBudgetValue(actualPrice.value, state.budgetMode);
     const differenceText = formatBudgetValue(Math.abs(difference), state.budgetMode);
     if (difference < 0) {
-      strengths.push(`${actualPrice.label}는 ${priceText}으로, 설정하신 예산보다 약 ${differenceText} 저렴합니다.`);
+      strengths.push(`${actualPrice.label} · ${priceText} (예산 대비 약 ${differenceText} 낮음)`);
     } else if (difference === 0) {
-      neutral.push(`${actualPrice.label}는 설정하신 예산과 비슷한 수준입니다.`);
+      neutral.push(`${actualPrice.label} · 예산과 동일 수준`);
     } else {
-      cautions.push(`${actualPrice.label}는 ${priceText}으로, 설정하신 예산보다 약 ${differenceText} 높습니다.`);
+      cautions.push(`${actualPrice.label} · ${priceText} (예산 대비 약 ${differenceText} 높음)`);
     }
   }
 
@@ -4411,15 +4411,15 @@ function buildRuleBasedAiSummary(selected, detail) {
   if (price.saleLive && price.jeonseLive && price.areaMatched && serverRatio > 0) {
     const basis = price.jeonseRatioBasis ? ` (${price.jeonseRatioBasis})` : "";
     if (serverRatio < 80) {
-      neutral.push(`전세가율은 ${formatPercent(serverRatio)}${basis}로 깡통전세 실무 기준 80%보다 낮지만, 근저당·선순위 보증금을 더한 실제 빚 비율은 등기부로 확인해야 합니다.`);
+      neutral.push(`전세가율 ${formatPercent(serverRatio)}${basis} · 깡통전세 기준 80% 미만 (근저당·선순위 보증금 포함 부채비율 등기부 확인 필요)`);
     } else {
-      cautions.push(`전세가율은 ${formatPercent(serverRatio)}${basis}로 깡통전세 실무 기준 80% 이상입니다. 계약 전 추가 확인이 필요합니다.`);
+      cautions.push(`전세가율 ${formatPercent(serverRatio)}${basis} · 깡통전세 기준 80% 이상 (계약 전 추가 확인 필요)`);
     }
   }
 
   if (!strengths.length && !neutral.length && !cautions.length) return null;
   return {
-    headline: `${detail.name || selected.name || "선택한 아파트"}의 확인된 API 데이터를 기준으로 정리했습니다.`,
+    headline: `${detail.name || selected.name || "선택 아파트"} · 확인된 API 데이터 기준`,
     strengths,
     neutral,
     cautions
@@ -4437,7 +4437,7 @@ function renderAiSummaryCard(summary = {}) {
       <div class="property-card-title">
         <h4>AI 요약</h4>
       </div>
-      <p class="ai-headline">${escapeHtml(summary.headline || "확인된 API 데이터를 기준으로 정리했습니다.")}</p>
+      <p class="ai-headline">${escapeHtml(summary.headline || "확인된 API 데이터 기준")}</p>
       <div class="ai-summary-grid${sections.length === 3 ? " is-three" : ""}">
         ${sections.map((section) => `
           <div>
@@ -4457,7 +4457,7 @@ function renderAiSummaryPendingCard() {
         <h4>AI 요약</h4>
         <span>실데이터 확인 중</span>
       </div>
-      <p class="ai-headline">실거래 가격과 실제 자차 경로를 불러오고 있습니다.</p>
+      <p class="ai-headline">실거래 가격·자차 경로 조회 중</p>
     </section>
   `;
 }
@@ -4468,7 +4468,7 @@ function renderAiSummaryEmptyCard() {
       <div class="property-card-title">
         <h4>AI 요약</h4>
       </div>
-      <p class="ai-headline">실제 API에서 확인된 통근·가격 데이터가 없어 요약할 항목이 없습니다.</p>
+      <p class="ai-headline">API 통근·가격 데이터 미확인 · 요약 항목 없음</p>
     </section>
   `;
 }
@@ -4633,8 +4633,8 @@ function renderSupportCenter(safeguard) {
         <strong>${escapeHtml(center.name)}</strong>
         <em>약 ${escapeHtml(String(center.distanceKm))}km</em>
       </div>
-      <p>공인중개사(안전계약 컨설턴트)가 등기부등본·건축물대장을 함께 검토합니다.</p>
-      <small class="property-note">상담은 참고용이며 법적 책임을 부담하지 않습니다.</small>
+      <p>공인중개사(안전계약 컨설턴트) 등기부등본·건축물대장 검토</p>
+      <small class="property-note">상담 내용은 참고용 · 법적 책임 없음</small>
       <a class="support-center-link" href="${escapeHtml(center.reserveUrl)}" target="_blank" rel="noopener noreferrer">안전계약 컨설팅 예약</a>
     </div>
   `;
@@ -4783,8 +4783,8 @@ function renderAgentPanel() {
       ? ` · ${state.agent.llmModel || "Claude"} 연동`
       : "";
     context.textContent = (target
-      ? `${target.name} 기준으로 답변합니다`
-      : "매칭을 실행하거나 단지를 선택하면 그 단지 기준으로 답변합니다") + engine;
+      ? `${target.name} 기준 답변`
+      : "매칭 실행 또는 단지 선택 필요") + engine;
   }
 
   const thread = document.querySelector("#agentThread");
@@ -4792,11 +4792,11 @@ function renderAgentPanel() {
     const intro = state.agent.messages.length
       ? ""
       : `<div class="agent-msg is-agent is-intro">
-           <p>가격·통근·전세 위험 신호 데이터를 근거로 답변합니다. 아래 질문을 눌러 시작해 보세요.</p>
+           <p>가격·통근·전세 위험 신호 데이터 기준 답변 · 하단 질문 선택</p>
          </div>`;
     thread.innerHTML = intro
       + state.agent.messages.map(renderAgentMessage).join("")
-      + (state.agent.isLoading ? `<div class="agent-msg is-agent is-loading">근거를 정리하는 중입니다.</div>` : "")
+      + (state.agent.isLoading ? `<div class="agent-msg is-agent is-loading">근거 정리 중</div>` : "")
       + (state.agent.error ? `<div class="agent-msg is-agent is-error">${escapeHtml(state.agent.error)}</div>` : "");
     thread.scrollTop = thread.scrollHeight;
   }
@@ -4856,7 +4856,7 @@ function showAgentHint() {
   const hint = document.createElement("div");
   hint.className = "agent-hint";
   hint.innerHTML = `
-    <p><strong>AI Agent</strong><br>전세 안전성이나 계약 전 확인 서류를 질문할 수 있어요.</p>
+    <p><strong>AI Agent</strong><br>전세 안전성·계약 전 확인 서류 질의</p>
     <button class="agent-hint-close" type="button" aria-label="AI Agent 안내 닫기">×</button>
   `;
 
@@ -4877,7 +4877,7 @@ async function sendAgentMessage(question) {
 
   const target = agentTarget();
   if (!target) {
-    state.agent.error = "먼저 목적지를 입력해 매칭을 실행하거나 지도에서 단지를 선택하세요.";
+    state.agent.error = "목적지 입력 후 매칭 실행 또는 지도 단지 선택 필요";
     renderAgentPanel();
     return;
   }
@@ -4910,7 +4910,7 @@ async function agentLlmAvailable() {
     state.agent.llmModel = status.model || "";
   } catch {
     state.agent.llmMode = false;
-    state.agent.llmReason = "AI 상태를 확인하지 못해 기본 답변으로 안내합니다.";
+    state.agent.llmReason = "AI 상태 미확인 · 기본 답변 적용";
   }
   return state.agent.llmMode;
 }
@@ -4993,7 +4993,7 @@ async function sendAgentMessageViaRules(target, text) {
 }
 
 function agentDisclaimer() {
-  return "전세 위험 신호는 법적 판정이 아니며, 등기부등본·건축물대장·임대인 세금 체납 여부 확인을 대체하지 않습니다.";
+  return "전세 위험 신호는 법적 판정 아님 · 등기부등본·건축물대장·임대인 세금 체납 별도 확인 필요";
 }
 
 function bindAgentThreadEvents() {
@@ -5071,8 +5071,8 @@ function renderBookmarkCompareTable() {
   if (!items.length) {
     return `
       <div class="bookmark-empty">
-        <strong>즐겨찾기한 아파트가 없습니다.</strong>
-        <span>매칭 결과나 아파트 상세 정보에서 별표를 선택하세요.</span>
+        <strong>즐겨찾기 아파트 없음</strong>
+        <span>매칭 결과·아파트 상세에서 별표 선택</span>
       </div>
     `;
   }
@@ -5166,7 +5166,7 @@ function renderBookmarkPanel() {
       <button id="closeBookmarkPanelButton" class="property-close-button" type="button" aria-label="즐겨찾기 비교 닫기">×</button>
     </header>
     <div class="bookmark-panel-body">
-      ${state.bookmarks.isLoading ? `<div class="bookmark-loading">아파트 상세 정보를 불러오는 중입니다.</div>` : ""}
+      ${state.bookmarks.isLoading ? `<div class="bookmark-loading">아파트 상세 정보 조회 중</div>` : ""}
       ${state.bookmarks.error ? `<div class="bookmark-error">${escapeHtml(state.bookmarks.error)}</div>` : ""}
       ${renderBookmarkCompareTable()}
     </div>
@@ -5190,7 +5190,7 @@ async function loadBookmarkDetails() {
     }
   }));
   state.bookmarks.isLoading = false;
-  state.bookmarks.error = failures.length ? "일부 아파트 상세 정보를 불러오지 못했습니다." : "";
+  state.bookmarks.error = failures.length ? "일부 아파트 상세 정보 조회 실패" : "";
   renderBookmarkPanel();
 }
 
@@ -5296,8 +5296,8 @@ function renderAgentCtaCard() {
         <h4>AI Agent 질의응답</h4>
         <span>근거 기반 설명</span>
       </div>
-      <p class="property-note">전세 안전성, 깡통 여부, 확인 서류 등을 대화로 물어볼 수 있습니다.</p>
-      <button id="openAgentFromDashboard" class="primary-button compact-button" type="button">AI Agent에게 물어보기</button>
+      <p class="property-note">전세 안전성·깡통 여부·확인 서류 질의</p>
+      <button id="openAgentFromDashboard" class="primary-button compact-button" type="button">AI Agent 질의</button>
     </section>
   `;
 }
@@ -5309,8 +5309,8 @@ function renderPropertyDashboard() {
     nodes.propertyDashboard.classList.add("has-property-detail");
     nodes.propertyDashboard.innerHTML = `
       <div class="property-empty">
-        <strong>단지 상세 정보를 불러오는 중입니다.</strong>
-        <span>실거래·전용면적 연계 구조와 전세 위험 신호를 계산합니다.</span>
+        <strong>단지 상세 정보 조회 중</strong>
+        <span>실거래·전용면적 연계 및 전세 위험 신호 산출 중</span>
       </div>
     `;
     return;
@@ -5327,8 +5327,8 @@ function renderPropertyDashboard() {
     nodes.propertyDashboard.classList.remove("has-property-detail");
     nodes.propertyDashboard.innerHTML = `
       <div class="property-empty">
-        <strong>지도에서 아파트 단지를 선택하세요.</strong>
-        <span>단지 가격과 전세 위험 신호를 확인할 수 있습니다.</span>
+        <strong>지도 아파트 단지 선택 필요</strong>
+        <span>단지 가격·전세 위험 신호 조회</span>
       </div>
     `;
     return;
@@ -5353,8 +5353,8 @@ function renderPropertyDashboard() {
         </div>
         <div class="property-metrics two">
           ${propertyMetric("건물 유형", detail.buildingType || "공동주택")}
-          ${propertyMetric("주택 유형", detail.housingType || "확인 필요")}
-          ${propertyMetric("준공/사용승인", detail.approvalYear ? `${detail.approvalYear}년` : "확인 필요", `${formatNumber(detail.buildingAge)}년 경과`)}
+          ${propertyMetric("주택 유형", detail.housingType || "미확인")}
+          ${propertyMetric("준공/사용승인", detail.approvalYear ? `${detail.approvalYear}년` : "미확인", `${formatNumber(detail.buildingAge)}년 경과`)}
           ${propertyMetric("세대/동수", `${formatNumber(detail.households)}세대`, `${formatNumber(detail.buildingCount)}개동`)}
           ${propertyMetric("전용면적", areaText, propertyDataNote(areaText !== "정보 없음", "국토부 매매·전월세 실거래가 API"))}
           ${propertyMetric("주차대수", parkingCount ? `${formatNumber(parkingCount)}대` : "정보 없음", parkingCount ? parkingPerHousehold : "제공 정보 없음")}
@@ -5404,8 +5404,8 @@ function renderJeonseRiskPanel() {
     nodes.jeonseRiskContent.classList.add("has-property-detail");
     nodes.jeonseRiskContent.innerHTML = `
       <div class="property-empty">
-        <strong>전세 위험 정보를 불러오는 중입니다.</strong>
-        <span>전세가율, 보증금 비율, 계약 전 확인 항목을 계산합니다.</span>
+        <strong>전세 위험 정보 조회 중</strong>
+        <span>전세가율·보증금 비율·계약 전 확인 항목 산출 중</span>
       </div>
     `;
     return;
@@ -5422,8 +5422,8 @@ function renderJeonseRiskPanel() {
     nodes.jeonseRiskContent.classList.remove("has-property-detail");
     nodes.jeonseRiskContent.innerHTML = `
       <div class="property-empty">
-        <strong>추천 아파트를 선택하세요.</strong>
-        <span>선택한 단지의 전세 위험 신호와 계약 전 확인 항목을 볼 수 있습니다.</span>
+        <strong>추천 아파트 선택 필요</strong>
+        <span>선택 단지 전세 위험 신호·계약 전 확인 항목 조회</span>
       </div>
     `;
     return;
@@ -5447,7 +5447,7 @@ function renderJeonseRiskPanel() {
         <div class="fh-report-cta">
           <div>
             <strong>상세 판정 리포트</strong>
-            <span>등기부 값을 넣으면 실제 LTV로 위험·주의·확인 필요·안심을 판정하고, 확인 요청과 특약까지 정리해 드려요.</span>
+            <span>등기부 값 입력 시 LTV 기준 등급 판정 · 확인 요청·특약 포함</span>
           </div>
           <button type="button" class="fh-report-cta-button" data-open-report="${escapeHtml(detail.id)}">리포트 보기</button>
         </div>
@@ -5457,7 +5457,7 @@ function renderJeonseRiskPanel() {
       ${section("계약 전 확인 체크리스트", renderContractChecklist(risk))}
       ${section("정보 사각지대", `
         ${renderBlindSpots(safeguard)}
-        <h5 class="safeguard-subtitle">임차인이 직접 확인할 수 있는 것 (다가구 확정일자 정보는 계약 전엔 임대인 동의 필요)</h5>
+        <h5 class="safeguard-subtitle">임차인 직접 확인 항목 (다가구 확정일자 정보: 계약 전 임대인 동의 필요)</h5>
         ${renderSelfServeChecks(safeguard)}
         <h5 class="safeguard-subtitle">계약 전엔 임대인 동의가 필요한 것 · 거부당했을 때 (계약 후 임차인 예외 있음)</h5>
         ${renderConsentChecks(safeguard)}`)}
@@ -5498,7 +5498,7 @@ async function selectProperty(id) {
   } catch (error) {
     if (requestId !== state.property.requestId) return;
     state.property.detail = null;
-    state.property.error = `단지 상세 정보를 불러오지 못했습니다: ${error.message}`;
+    state.property.error = `단지 상세 정보 조회 실패: ${error.message}`;
   } finally {
     if (requestId === state.property.requestId) {
       state.property.isLoading = false;
@@ -5549,7 +5549,7 @@ function renderRentExamples(selected) {
       <ul class="evidence-list rent-example-list">
         ${examples.map((example) => `<li>${formatRentExample(example)}</li>`).join("")}
       </ul>
-      <p class="score-note">전월세 공개파일에서 상세 지번·건물명은 제외하고 후보 매물 판단에 필요한 금액·면적·용도만 표시합니다.</p>
+      <p class="score-note">전월세 공개파일 기준 · 금액·면적·용도만 표시 (상세 지번·건물명 제외)</p>
     </div>
   `;
 }
@@ -5564,9 +5564,9 @@ function renderSafetyEnvSummary(selected) {
     <div class="callout">
       <p><strong>안전·환경 근거</strong><br>
         반경 ${formatDistance(summary.radiusMeters || selected.evidence?.safetyEnvRadiusMeters || 0)} 내
-        치안시설 ${counts.police || 0}개, CCTV ${formatNumber(counts.cctv || 0)}대, 공원 ${counts.park || 0}개를 반영했습니다.
-        가장 가까운 치안시설은 ${escapeHtml(police)}, 환경 접근성 기준 공원은 ${escapeHtml(park)}입니다.
-        대기 기준은 ${escapeHtml(summary.airStation || selected.evidence?.airStation || "서울시 도시대기 측정망")}을 사용합니다.</p>
+        치안시설 ${counts.police || 0}개 · CCTV ${formatNumber(counts.cctv || 0)}대 · 공원 ${counts.park || 0}개<br>
+        최근접 치안시설 · ${escapeHtml(police)} / 최근접 공원 · ${escapeHtml(park)}<br>
+        대기 측정소 · ${escapeHtml(summary.airStation || selected.evidence?.airStation || "서울시 도시대기 측정망")}</p>
     </div>
   `;
 }
@@ -5586,7 +5586,7 @@ function renderCards() {
     if (state.matchValidationMessage) {
       nodes.cards.innerHTML = `<div class="empty-state is-error">${escapeHtml(state.matchValidationMessage)}</div>`;
     } else {
-      nodes.cards.innerHTML = `<div class="empty-state">${state.hasMatched ? "조건에 맞는 매칭 결과가 없습니다." : "조건을 설정하고 매칭하기 버튼을 눌러주세요"}</div>`;
+      nodes.cards.innerHTML = `<div class="empty-state">${state.hasMatched ? "매칭 결과 없음" : "조건 설정 후 매칭 실행 필요"}</div>`;
     }
     nodes.toggleCards.hidden = true;
     return;
@@ -5723,7 +5723,7 @@ function renderRouteSteps(route) {
 
   const steps = Array.isArray(route.steps) ? route.steps : [];
   if (!steps.length) {
-    return `<p class="muted route-empty">표시할 세부 단계가 없습니다.</p>`;
+    return `<p class="muted route-empty">세부 단계 없음</p>`;
   }
   return `
     <ol class="route-steps">
@@ -5747,7 +5747,7 @@ function renderRouteSteps(route) {
 function renderRouteResult(selected) {
   if (state.route.selectedId !== selected.id) return "";
   if (state.route.isLoading) {
-    return `<div class="route-result is-loading">실제 통근 경로를 계산하고 있습니다.</div>`;
+    return `<div class="route-result is-loading">통근 경로 산출 중</div>`;
   }
   if (state.route.error) {
     return `<div class="route-result is-error">${escapeHtml(state.route.error)}</div>`;
@@ -5789,7 +5789,7 @@ function renderRoutePlanner(selected) {
               autocomplete="off"
               aria-autocomplete="list"
               aria-controls="routeDestinationSuggestions"
-              placeholder="주소를 입력하세요.">
+              placeholder="주소 입력">
             <div id="routeDestinationSuggestions" class="location-suggestions" role="listbox" hidden></div>
           </span>
           <small id="routeDestinationValidation" class="field-hint destination-validation" aria-live="polite"></small>
@@ -5835,7 +5835,7 @@ function renderDetail() {
 
   if (!selected) {
     nodes.selectedBadge.textContent = "선택 없음";
-    nodes.detailContent.innerHTML = state.isLoading ? `<div class="callout"><p>추천 결과를 계산하고 있습니다.</p></div>` : "";
+    nodes.detailContent.innerHTML = state.isLoading ? `<div class="callout"><p>추천 결과 산출 중</p></div>` : "";
     return;
   }
 
@@ -5859,7 +5859,7 @@ function renderDetail() {
           <p class="detail-address">${escapeHtml(representativeAddressFor(selected))}</p>
         </div>
         <div class="callout">
-          <p>조건을 입력하고 매칭하기를 누르면 통근, 주거비, 생활 SOC, 안전 점수가 표시됩니다.</p>
+          <p>조건 입력 후 매칭 실행 시 통근·주거비·생활 SOC·안전 점수 표시</p>
         </div>
       </section>
       ${aiSummaryContent}
@@ -5893,8 +5893,8 @@ function renderRoutePanel() {
   if (!nodes.routeContent) return;
   if (!selected) {
     nodes.routeContent.innerHTML = state.isLoading
-      ? `<div class="callout"><p>추천 후보를 불러온 뒤 통근 루트를 계산할 수 있습니다.</p></div>`
-      : `<div class="callout"><p>추천 아파트를 선택하면 단지에서 목적지까지의 통근 루트를 계산할 수 있습니다.</p></div>`;
+      ? `<div class="callout"><p>추천 후보 조회 후 통근 루트 산출 가능</p></div>`
+      : `<div class="callout"><p>추천 아파트 선택 시 목적지 통근 루트 산출</p></div>`;
     return;
   }
 
@@ -5945,7 +5945,7 @@ function renderInfrastructurePanel() {
   if (!nodes.infrastructureContent) return;
   const selected = selectedInfrastructureItem();
   if (!selected) {
-    nodes.infrastructureContent.innerHTML = `<div class="callout"><p>아파트를 선택하면 주변 인프라를 확인할 수 있습니다.</p></div>`;
+    nodes.infrastructureContent.innerHTML = `<div class="callout"><p>아파트 선택 시 주변 인프라 조회</p></div>`;
     return;
   }
 
@@ -5985,14 +5985,14 @@ function renderInfrastructurePanel() {
     );
   };
   const socNote = liveData
-    ? "아파트 기준 반경 1km에 존재하는 생활 SOC 입니다."
+    ? "아파트 기준 반경 1km 생활 SOC"
     : liveState?.isLoading
-      ? `카카오 장소 검색으로 반경 ${formatDistance(KAKAO_SOC_RADIUS_METERS)} 공공성 높은 생활 SOC를 불러오는 중입니다.`
+      ? `카카오 장소 검색 · 반경 ${formatDistance(KAKAO_SOC_RADIUS_METERS)} 생활 SOC 조회 중`
       : liveState?.data?.mode === "missing_key"
-        ? "카카오 API 키가 없어 기존 공공 기준 인프라를 표시합니다."
+        ? "카카오 API 키 미확인 · 기존 공공 기준 인프라 표시"
         : liveState?.error
-          ? "카카오 장소 검색에 실패해 기존 공공 기준 인프라를 표시합니다."
-          : `${selected.livingArea?.name || "인근 생활권"} 기준 인프라입니다.`;
+          ? "카카오 장소 검색 실패 · 기존 공공 기준 인프라 표시"
+          : `${selected.livingArea?.name || "인근 생활권"} 기준 인프라`;
   const livePolice = liveSafetyCategoryDisplayData(selected, "police");
   const liveGreen = liveSafetyCategoryDisplayData(selected, "green");
   const policeItem = isSafetyLoading
@@ -6106,7 +6106,7 @@ async function loadRuleSummaryCarRoute(selected) {
       selectedId: selected.id,
       isLoading: false,
       result: null,
-      error: "아파트 주소를 확인할 수 없습니다."
+      error: "아파트 주소 미확인"
     };
     return;
   }
@@ -6153,7 +6153,7 @@ async function loadRuleSummaryCarRoute(selected) {
       selectedId: selected.id,
       isLoading: false,
       result: null,
-      error: error.message || "자동차 경로를 불러오지 못했습니다."
+      error: error.message || "자동차 경로 조회 실패"
     };
   } finally {
     if (requestId === state.ruleSummaryRouteRequestId) renderDetail();
@@ -6192,7 +6192,7 @@ async function calculateCommuteRoute(selected, options = {}) {
   }
 
   if (!origin) {
-    state.route = { selectedId: selected.id, isLoading: false, result: null, error: "아파트 주소를 확인할 수 없습니다.", focusMap: false, transportMode };
+    state.route = { selectedId: selected.id, isLoading: false, result: null, error: "아파트 주소 미확인", focusMap: false, transportMode };
     renderRoutePanel();
     return;
   }
@@ -6336,11 +6336,11 @@ function renderApiStatus() {
     if (state.apiOnline) {
       nodes.apiStatusPill.textContent = "API 연결됨";
       nodes.apiStatusPill.className = "nav-status is-online";
-      nodes.apiStatusPill.title = "추천이 서버 API에서 계산됩니다.";
+      nodes.apiStatusPill.title = "서버 API 산출";
     } else {
       nodes.apiStatusPill.textContent = "로컬 계산";
       nodes.apiStatusPill.className = "nav-status is-offline";
-      nodes.apiStatusPill.title = state.lastError || "API 미연결 시 브라우저에서 동일 로직으로 계산합니다.";
+      nodes.apiStatusPill.title = state.lastError || "API 미연결 · 브라우저 동일 로직 산출";
     }
   }
   if (nodes.apiStatusLabel) {
@@ -6624,10 +6624,15 @@ function initNavigation() {
     });
   });
 
-  window.addEventListener("hashchange", () => {
-    activateSection(window.location.hash.replace("#", "") || "home");
-  });
-  activateSection(window.location.hash.replace("#", "") || "home");
+  function openCurrentSection() {
+    if (!window.location.hash) {
+      window.history.replaceState(window.history.state, "", "#recommend");
+    }
+    activateSection(window.location.hash.slice(1));
+  }
+
+  window.addEventListener("hashchange", openCurrentSection);
+  openCurrentSection();
 }
 
 function openRecommendFromHome({ agent = false } = {}) {
@@ -6971,7 +6976,7 @@ function bindEvents() {
       state.destinationLocation = null;
       nodes.destinationInput.value = "";
       state.hasMatched = false;
-      state.matchValidationMessage = "주소를 입력해주세요.";
+      state.matchValidationMessage = "주소 입력 필요";
       state.results = [];
       state.selectedId = null;
       state.showAllCards = false;
@@ -6999,7 +7004,7 @@ function bindEvents() {
 
     if (!Number(state.budget)) {
       state.hasMatched = false;
-      state.matchValidationMessage = `${budgetConfig().label}을 입력해주세요.`;
+      state.matchValidationMessage = `${budgetConfig().label} 입력 필요`;
       state.results = [];
       state.selectedId = null;
       state.showAllCards = false;
@@ -7105,6 +7110,6 @@ async function init() {
 }
 
 init().catch((error) => {
-  nodes.cards.innerHTML = `<div class="empty-state">데이터를 불러오지 못했습니다.</div>`;
+  nodes.cards.innerHTML = `<div class="empty-state">데이터 조회 실패</div>`;
   nodes.detailContent.innerHTML = `<div class="callout"><p>데이터를 불러오지 못했습니다: ${error.message}</p></div>`;
 });

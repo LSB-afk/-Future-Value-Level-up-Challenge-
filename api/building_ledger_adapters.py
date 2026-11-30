@@ -34,8 +34,8 @@ _LOCK = threading.Lock()
 RESIDENTIAL = ("공동주택", "단독주택")
 NONRESIDENTIAL_MARK = "근린생활"
 VIOLATION_NOTE = (
-    "지금 연동한 건축물대장 API 응답으로는 위반건축물 여부를 자동 확인하지 못했습니다. 정부24에서 건축물대장을 발급해 "
-    "'위반건축물' 표시가 있는지 확인하세요. 표시가 없다고 모든 위반이 없다는 뜻은 아닙니다."
+    "현재 연동 건축물대장 API 응답으로 위반건축물 여부 자동 확인 불가. 정부24 건축물대장 발급 후 "
+    "'위반건축물' 표시 확인 필요. 표시 없음이 위반 전무를 뜻하지 않음"
 )
 
 
@@ -61,10 +61,10 @@ def classify(items: list[dict[str, str]]) -> dict[str, Any]:
         use = "unknown"
     approvals = sorted({i.get("useAprDay", "").strip() for i in main if i.get("useAprDay", "").strip()})
     note = {
-        "residential": "건축물대장 주용도가 모두 주거용(공동·단독주택)입니다. 계약할 호실의 용도는 전유부로 확인하세요.",
-        "mixed": "일부 동에 근린생활시설이 섞여 있습니다. 계약할 호실이 주거용인지 전유부(호수)로 확인하세요. 근린생활시설 호실은 보증보험·전세대출이 막힐 수 있습니다.",
-        "nonresidential": "주용도가 근린생활시설입니다. 주거용이 아닌 호실은 보증보험·전세대출이 막힐 수 있습니다.",
-        "unknown": "건축물대장 용도를 판단하지 못했습니다. 건축물대장을 발급해 확인하세요.",
+        "residential": "건축물대장 주용도 전부 주거용(공동·단독주택). 계약 대상 호실 용도는 전유부 확인 필요",
+        "mixed": "일부 동 근린생활시설 혼재 · 계약 대상 호실의 주거용 여부 전유부(호수) 확인 필요. 근린생활시설 호실은 보증보험·전세대출 제한 가능",
+        "nonresidential": "주용도 근린생활시설. 비주거용 호실은 보증보험·전세대출 제한 가능",
+        "unknown": "건축물대장 용도 판단 불가 · 건축물대장 발급 후 확인 필요",
     }[use]
     return {
         "use": use,
@@ -94,7 +94,7 @@ def building_ledger(sgg: str, umd: str, bonbun: str, bubun: str) -> dict[str, An
         return {**base, "mode": "not_configured", "use": "unknown", "violation": "unknown", "violationNote": VIOLATION_NOTE}
     if not (sgg and umd and bonbun):
         return {**base, "mode": "no_lot", "use": "unknown", "violation": "unknown", "violationNote": VIOLATION_NOTE,
-                "note": "매칭된 매매 실거래 기록이 없어 건축물대장 조회 키(지번)를 얻지 못했습니다."}
+                "note": "매칭된 매매 실거래 기록 없음 → 건축물대장 조회 키(지번) 확보 불가"}
     cache_key = (sgg, umd, bonbun.zfill(4), (bubun or "0").zfill(4))
     with _LOCK:
         hit = _CACHE.get(cache_key)
@@ -117,7 +117,7 @@ def building_ledger(sgg: str, umd: str, bonbun: str, bubun: str) -> dict[str, An
     items = [{child.tag: (child.text or "").strip() for child in item} for item in root.findall(".//item")]
     if not items:
         result = {**base, "mode": "no_record", "use": "unknown", "violation": "unknown", "violationNote": VIOLATION_NOTE,
-                  "note": "이 지번으로 건축물대장 표제부를 찾지 못했습니다."}
+                  "note": "이 지번의 건축물대장 표제부 조회 불가"}
     else:
         result = {**base, "mode": "live_api", **classify(items)}
     with _LOCK:

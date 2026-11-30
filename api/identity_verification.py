@@ -47,7 +47,7 @@ def _scope(payload):
     for name in ("reportKey", "address"):
         value = payload.get(name)
         if not isinstance(value, str) or not 1 <= len(value.strip()) <= 256 or "\x00" in value:
-            raise IdentityVerificationError(400, "점검 중인 매물의 주소를 확인해 주세요.")
+            raise IdentityVerificationError(400, "점검 중인 매물 주소 확인 필요")
         fields.append(unicodedata.normalize("NFC", " ".join(value.split())))
     return sha256("\x00".join(fields).encode()).hexdigest()
 
@@ -77,7 +77,7 @@ def _stored(key):
             row = conn.execute("SELECT scope, verified_at, expires FROM identity_receipts WHERE key=? AND expires>?",
                                (key.hex(), time.time())).fetchone()
     except (sqlite3.Error, OSError):
-        raise IdentityVerificationError(503, "인증 기록을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.") from None
+        raise IdentityVerificationError(503, "인증 기록 확인 실패 · 잠시 후 재시도") from None
     return _Challenge(row[0], "", row[2], 0, row[1]) if row else None
 
 
@@ -88,7 +88,7 @@ def _save(key, entry):
             conn.execute("INSERT OR REPLACE INTO identity_receipts VALUES (?,?,?,?)",
                          (key.hex(), entry.scope, entry.verified_at, entry.expires))
     except (sqlite3.Error, OSError):
-        raise IdentityVerificationError(503, "인증 결과를 저장하지 못했어요. 잠시 후 다시 확인해 주세요.") from None
+        raise IdentityVerificationError(503, "인증 결과 저장 실패 · 잠시 후 재확인") from None
 
 
 def _lookup(payload):
@@ -110,7 +110,7 @@ def _public(entry):
 
 def identity_status(payload):
     if not all(_config()):
-        return {"available": False, "status": "unavailable", "reason": "본인인증 기관이 아직 연결되지 않았어요."}
+        return {"available": False, "status": "unavailable", "reason": "본인인증 기관 미연결"}
     if not payload.get("challengeToken"):
         return {"available": True, "status": "unverified"}
     return _public(_lookup(payload))
@@ -119,9 +119,9 @@ def identity_status(payload):
 def start_verification(payload):
     store, channel, secret = _config()
     if not (store and channel and secret):
-        raise IdentityVerificationError(503, "본인인증 기관이 아직 연결되지 않았어요.")
+        raise IdentityVerificationError(503, "본인인증 기관 미연결")
     if payload.get("consent") is not True:
-        raise IdentityVerificationError(400, "인증 요청에 동의한 뒤 진행해 주세요.")
+        raise IdentityVerificationError(400, "인증 요청 동의 후 진행 필요")
     scope = _scope(payload)
     token = secrets.token_urlsafe(32)
     now = time.time()
@@ -130,7 +130,7 @@ def start_verification(payload):
         for key in [key for key, row in _challenges.items() if row.expires <= now]:
             del _challenges[key]
         if len(_challenges) >= 2048:
-            raise IdentityVerificationError(429, "인증 요청이 많아요. 잠시 후 다시 시도해 주세요.")
+            raise IdentityVerificationError(429, "인증 요청 과다 · 잠시 후 재시도")
         _challenges[sha256(token.encode()).digest()] = entry
     return {**_public(entry), "challengeToken": token,
             "sdk": {"storeId": store, "channelKey": channel, "identityVerificationId": entry.verification_id}}
@@ -145,7 +145,7 @@ def _provider_lookup(verification_id, store, secret):
         if response.status == 404:
             return {"status": "READY"}
         if response.status != 200:
-            raise IdentityVerificationError(502, "인증 기관의 결과를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.")
+            raise IdentityVerificationError(502, "인증 기관 결과 조회 실패 · 잠시 후 재확인")
         raw = response.read(131073)
         if len(raw) > 131072:
             raise ValueError
@@ -157,7 +157,7 @@ def _provider_lookup(verification_id, store, secret):
     except (HTTPException, OSError, ValueError) as exc:
         if isinstance(exc, IdentityVerificationError):
             raise
-        raise IdentityVerificationError(502, "인증 기관의 응답을 확인할 수 없어요.") from None
+        raise IdentityVerificationError(502, "인증 기관 응답 확인 불가") from None
     finally:
         connection.close()
 
@@ -165,7 +165,7 @@ def _provider_lookup(verification_id, store, secret):
 def confirm_verification(payload):
     store, channel, secret = _config()
     if not (store and channel and secret):
-        raise IdentityVerificationError(503, "본인인증 기관이 아직 연결되지 않았어요.")
+        raise IdentityVerificationError(503, "본인인증 기관 미연결")
     entry = _lookup(payload)
     with _guard:
         if entry.verified_at or entry.checking:
@@ -179,17 +179,17 @@ def confirm_verification(payload):
                 return _public(entry)
             if result.get("status") == "FAILED":
                 entry.expires = 0
-                raise IdentityVerificationError(409, "인증이 완료되지 않았어요. 새로 시작해 주세요.")
+                raise IdentityVerificationError(409, "인증 미완료 · 새로 시작 필요")
             selected = result.get("channel")
             if (result.get("status") != "VERIFIED" or result.get("id") != entry.verification_id
                     or not isinstance(selected, dict) or selected.get("key") != channel or selected.get("type") != "LIVE"):
-                raise IdentityVerificationError(422, "연결한 운영 채널의 인증 결과를 확인할 수 없어요.")
+                raise IdentityVerificationError(422, "연결된 운영 채널의 인증 결과 확인 불가")
             try:
                 verified = datetime.fromisoformat(result["verifiedAt"].replace("Z", "+00:00"))
                 if verified.tzinfo is None or not entry.started - 60 <= verified.timestamp() <= time.time() + 60:
                     raise ValueError
             except (KeyError, AttributeError, ValueError, OSError, OverflowError):
-                raise IdentityVerificationError(422, "기관의 인증 완료 시각을 확인할 수 없어요.") from None
+                raise IdentityVerificationError(422, "기관 인증 완료 시각 확인 불가") from None
             done = _Challenge(entry.scope, "", time.time() + VERIFIED_SECONDS, entry.started,
                               verified.astimezone(timezone.utc).isoformat())
             key = _token_key(payload)
@@ -212,4 +212,4 @@ def require_verified(payload):
             raise
         entry = None
     if entry is None or not entry.verified_at:
-        raise IdentityVerificationError(403, "이 매물에 대한 신청자 본인인증을 먼저 완료해 주세요.")
+        raise IdentityVerificationError(403, "이 매물 신청자 본인인증 선행 필요")

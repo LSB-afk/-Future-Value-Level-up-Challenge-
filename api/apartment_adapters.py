@@ -131,7 +131,7 @@ def fetch_live_dataset(key: str) -> dict:
             "recordsWithCoordinates": len(apartments),
             "complete": True,
             "coordinateFields": {"lat": "YCRD", "lng": "XCRD"},
-            "note": "서울 열린데이터광장 OpenAptInfo live API에서 정규화한 공동주택 단지 데이터입니다.",
+            "note": "서울 열린데이터광장 OpenAptInfo live API 정규화 공동주택 단지 데이터",
         },
         "apartments": apartments,
     }
@@ -196,8 +196,8 @@ def load_snapshot() -> dict:
         "prototypeExpanded": True,
         "prototypeRecords": len(prototypes),
         "note": (
-            "OpenAptInfo 5건 미리보기에 UI 검증용 프로토타입 단지를 추가한 데이터입니다. "
-            "서울시 API 키 연결 시 전체 실데이터로 자동 교체됩니다."
+            "OpenAptInfo 5건 미리보기에 UI 검증용 프로토타입 단지 추가 데이터. "
+            "서울시 API 키 연결 시 전체 실데이터로 자동 교체"
         ),
     }
     return expanded

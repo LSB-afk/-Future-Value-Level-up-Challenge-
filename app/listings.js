@@ -3,7 +3,7 @@
 (() => {
   const BROKER_NAMES = ["가람", "한빛", "새솔", "온누리", "보람", "다온"];
   const DIRECTIONS = ["남향", "남동향", "남서향", "동향"];
-  const NOTES = ["도배·장판 새로 했어요", "채광 좋고 조용한 동이에요", "입주 날짜 협의 가능해요", "역까지 걸어서 가까워요"];
+  const NOTES = ["도배·장판 신규", "채광 양호 · 조용한 동", "입주일 협의 가능", "역 도보권"];
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   function hash(text) {
@@ -70,7 +70,7 @@
   function ratioChip(pct) {
     if (pct === null) return "";
     const cls = pct >= 80 ? "is-danger" : pct >= 70 ? "is-caution" : "is-safe";
-    return `<span class="fh-ratio ${cls}" title="근저당을 빼고 계산한 하한입니다">전세가율 ${pct}%</span>`;
+    return `<span class="fh-ratio ${cls}" title="근저당 제외 산출 하한">전세가율 ${pct}%</span>`;
   }
 
   function messageFor(detail, item) {
@@ -79,19 +79,19 @@
 
   function render(container, { detail, isLoading, error } = {}) {
     if (isLoading) {
-      container.innerHTML = `<div class="fh-empty">매물 정보를 불러오는 중이에요.</div>`;
+      container.innerHTML = `<div class="fh-empty">매물 조회 중</div>`;
       return;
     }
     if (error || !detail) {
-      container.innerHTML = `<div class="fh-empty">${error ? esc(error) : "단지를 선택하면 매물과 중개사를 볼 수 있어요."}</div>`;
+      container.innerHTML = `<div class="fh-empty">${error ? esc(error) : "단지 선택 필요(매물·중개사 조회)"}</div>`;
       return;
     }
     const items = listingsFor(detail);
     container.innerHTML = `
-      <div class="fh-demo-note">ⓘ 시연용 가상 매물이에요. 실제 매물·중개사가 아니며, 매물 연동 후 화면 구성을 보여드리기 위한 예시입니다.</div>
+      <div class="fh-demo-note">ⓘ 시연용 가상 매물 · 실제 매물·중개사 아님</div>
       <div class="fh-listing-head">
         <strong>전세 매물 ${items.length}</strong>
-        <span>핏홈은 중개 수수료를 받지 않아요. 문의는 중개사와 직접 연결돼요.</span>
+        <span>핏홈 중개 수수료 미수취 · 문의는 중개사 직접 연결</span>
       </div>
       <ul class="fh-listing-list">
         ${items
@@ -111,7 +111,7 @@
                   <strong>${esc(item.broker.name)}</strong>
                   <span>${esc(item.broker.ceo)} · 등록번호 ${esc(item.broker.regNo)}</span>
                 </div>
-                <span class="fh-verified" title="실서비스에서는 국토부 부동산중개업 정보로 등록번호·영업 상태·보증 기간을 확인합니다">등록·영업 확인(시연)</span>
+                <span class="fh-verified" title="실서비스: 국토부 부동산중개업 정보로 등록번호·영업 상태·보증 기간 확인">등록·영업 확인(시연)</span>
               </div>
               <div class="fh-listing-actions">
                 <button type="button" class="fh-btn" data-listing-action="call" data-phone="${esc(item.broker.phone)}">전화 문의</button>
@@ -142,11 +142,11 @@
     const action = button.dataset.listingAction;
     if (action === "call" && out) {
       out.hidden = false;
-      out.textContent = `중개사 연결 번호 ${button.dataset.phone} (시연용 번호예요. 실서비스에서는 개인 번호 대신 안심번호로 연결됩니다.)`;
+      out.textContent = `중개사 연결 번호 ${button.dataset.phone} · 시연용 번호 (실서비스는 안심번호 연결)`;
     } else if (action === "sms" && out) {
       const ok = await copy(button.dataset.text);
       out.hidden = false;
-      out.textContent = ok ? "문의 문구를 복사했어요. 문자나 메신저에 붙여넣어 보내세요." : button.dataset.text;
+      out.textContent = ok ? "문의 문구 복사 완료 · 문자·메신저 붙여넣기 필요" : button.dataset.text;
     } else if (action === "report") {
       window.FitHomeReport?.open({
         id: button.dataset.id,

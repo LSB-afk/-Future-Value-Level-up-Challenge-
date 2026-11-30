@@ -29,7 +29,7 @@ def _route(path: str, raw: dict[str, list[str]]):
         return {
             "ok": True,
             "available": False,
-            "reason": "정적 데모에는 서버가 없어 Claude API 키를 보관할 수 없습니다. 규칙 기반 엔진으로 답변합니다.",
+            "reason": "정적 데모는 서버 없음 → Claude API 키 보관 불가. 규칙 기반 엔진으로 답변",
         }
     if path == "/api/areas":
         return api.decorate_dataset(api.load_dataset())
@@ -59,17 +59,17 @@ def _route_post(path: str, body: str | None):
     """Mirrors movevalue_api.Handler.do_POST for the JSON endpoints the report page calls."""
     if path in {"/api/registry/status", "/api/identity/status", "/api/building-register/status"}:
         return {"ok": True, "available": False, "status": "unavailable",
-                "reason": "정적 데모에서는 기관 조회와 본인인증을 이용할 수 없습니다. 핏홈 서버에서 확인해 주세요."}
+                "reason": "정적 데모에서 기관 조회·본인인증 이용 불가. 핏홈 서버에서 확인 필요"}
     if path.startswith(api.precontract_routes.PREFIXES):
-        raise ValueError("서류 제출·원문 대조·본인인증은 핏홈 서버에서 이용해 주세요.")
+        raise ValueError("서류 제출·원문 대조·본인인증은 핏홈 서버에서 이용 가능")
     if path == "/api/property-feedback":
         # 정적 데모(GitHub Pages)에는 저장할 서버가 없다. 404 대신 이유를 알려 준다(재점검 Astra-20).
-        raise ValueError("정적 데모에서는 제보를 저장하지 않습니다. 서버 버전(로컬 실행)에서 이용해 주세요.")
+        raise ValueError("정적 데모는 제보 미저장. 서버 버전(로컬 실행)에서 이용 가능")
     if path not in {"/api/jeonse-verdict", "/api/deposit-priority"}:
         return None
     payload = json.loads(body or "")
     if not isinstance(payload, dict):
-        raise ValueError("JSON 객체가 필요합니다.")
+        raise ValueError("JSON 객체 필요")
     if path == "/api/deposit-priority":
         return api.deposit_priority_response(payload)
     # 공개 데모에는 제출 서류를 검증할 서버가 없다. 사용자 토큰으로 소유자 저장소를 열지 않는다.
@@ -102,7 +102,7 @@ def handle(url: str, method: str = "GET", body: str | None = None) -> tuple[int,
         if str(method or "GET").upper() != "POST":
             return 500, json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
         # 서버(do_POST)와 같이, 검증이 놓친 이상한 본문 형식은 400으로 알린다.
-        return 400, json.dumps({"ok": False, "error": f"요청 형식이 올바르지 않습니다: {type(exc).__name__}"}, ensure_ascii=False)
+        return 400, json.dumps({"ok": False, "error": f"요청 형식 오류: {type(exc).__name__}"}, ensure_ascii=False)
     except Exception as exc:  # noqa: BLE001 - mirror movevalue_api prototype behaviour
         return 500, json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
 

@@ -12,10 +12,9 @@
     unknown: ["미확인", "r-unknown", "?"],
   };
   const GRADE_COPY = {
-    safe: "핵심 항목을 서류로 확인했고 위험 신호가 없어요",
-    check: "핵심 자료를 확인해야 판단할 수 있어요",
-    caution: "계약 전에 주의 신호를 짚어 봐야 해요",
-    danger: "계약을 멈추고 확인하세요",
+    safe: "핵심 항목 서류 확인 완료 · 위험 신호 없음",
+    caution: "계약 전 주의 신호 점검 필요",
+    danger: "계약 보류 · 위험 항목 확인 필요",
   };
   const AREA_ORDER = ["rights", "ratio", "landlord", "building", "reports"];
   const AREA_LABELS = { rights: "권리관계", ratio: "가격·비율", landlord: "임대인", building: "건물", reports: "제보" };
@@ -99,7 +98,7 @@
       document.execCommand("copy");
       area.remove();
     }
-    toast("복사했어요");
+    toast("복사 완료");
   }
 
   // ---------- 입력 만들기 ----------
@@ -145,7 +144,7 @@
   // 선택 단지와 다른 주소의 가격·권리·서류가 서로 섞이지 않게 주소별 리포트를 분리한다.
   function cleanAddress(value) {
     const address = String(value || "").normalize("NFC").trim().replace(/\s+/g, " ");
-    if (address.length < 4 || address.length > 220) throw new Error("점검할 주택의 전체 주소를 입력해 주세요.");
+    if (address.length < 4 || address.length > 220) throw new Error("점검 주택 전체 주소 입력 필요");
     return address;
   }
 
@@ -280,7 +279,7 @@
     const session = ++opening;
     clearInterval(st.poll);
     node.hidden = false;
-    node.innerHTML = `<div class="fh-report-backdrop" data-action="close"></div><div class="fh-report-sheet"><div class="fh-report-loading">판정 리포트를 준비하고 있어요…</div></div>`;
+    node.innerHTML = `<div class="fh-report-backdrop" data-action="close"></div><div class="fh-report-sheet"><div class="fh-report-loading">판정 리포트 준비 중…</div></div>`;
     try {
       if (address) {
         st.original = baseInput({ id: "address-intake", name: "", address: "" });
@@ -308,12 +307,12 @@
     } catch (error) {
       if (session !== opening) return;
       if (address) { close(); throw error; }
-      node.querySelector(".fh-report-sheet").innerHTML = `<div class="fh-report-loading">리포트를 불러오지 못했어요: ${esc(error.message)} <button type="button" class="fh-btn" data-action="close">닫기</button></div>`;
+      node.querySelector(".fh-report-sheet").innerHTML = `<div class="fh-report-loading">리포트 조회 실패: ${esc(error.message)} <button type="button" class="fh-btn" data-action="close">닫기</button></div>`;
     }
   }
 
   function openAddress(address, housingType) {
-    if (!HOUSING.some(([key]) => key === housingType)) throw new Error("점검할 주택 유형을 선택하세요.");
+    if (!HOUSING.some(([key]) => key === housingType)) throw new Error("점검 주택 유형 선택 필요");
     return open({ address: cleanAddress(address), housingType });
   }
 
@@ -353,7 +352,7 @@
         if (session !== opening || base !== st.base) return;
         const feedbackChanged = await loadFeedback();
         if (session === opening && base === st.base && (docChanged || feedbackChanged)) {
-          if (await rerender()) toast(docChanged ? "요청한 서류가 업데이트됐어요" : "새 제보가 반영됐어요");
+          if (await rerender()) toast(docChanged ? "요청 서류 갱신" : "신규 제보 반영");
         }
       } catch {
         /* 다음 주기에 다시 시도 */
@@ -376,11 +375,10 @@
         <div class="fh-grade">
           <div class="fh-grade-badge"><span>${esc(v.gradeLabel)}</span><small>판정 등급</small></div>
           <div class="fh-grade-text">
-            <h3>${esc(GRADE_COPY[v.grade])}</h3>
+            <h3>${esc(v.headline || GRADE_COPY[v.grade])}</h3>
             <p class="fh-meta">보증금 ${st.depositKnown ? esc(money(v.ltv.deposit10k)) : "미입력"} · ${esc(v.asOf)} 기준</p>
-            <p class="fh-headline">${esc(v.headline)}</p>
-            ${v.grade === "check" && v.coreGaps?.length ? `<p class="fh-check-reasons">확인할 핵심 항목: ${v.coreGaps.slice(0, 3).map((g) => `<b>${esc(g.label)}</b>(${esc(g.evidenceLabel)})`).join(" · ")}${v.coreGaps.length > 3 ? ` 외 ${v.coreGaps.length - 3}개` : ""}</p>` : ""}
-            ${intake.confirmedBuildingViolation() ? `<p class="fh-sub is-danger-text">제출한 건축물대장에서 위반건축물 표기를 확인했습니다.
+            ${v.grade !== "danger" && v.coreGaps?.length ? `<p class="fh-check-reasons">확인 필요 핵심 항목 · ${v.coreGaps.slice(0, 3).map((g) => `<b>${esc(g.label)}</b>(${esc(g.evidenceLabel)})`).join(" · ")}${v.coreGaps.length > 3 ? ` 외 ${v.coreGaps.length - 3}개` : ""}</p>` : ""}
+            ${intake.confirmedBuildingViolation() ? `<p class="fh-sub is-danger-text">건축물대장 위반건축물 표기 확인
               <button type="button" class="fh-btn" data-action="intake-tab" data-target="building">건축물대장 근거 보기</button></p>` : ""}
             ${v.property.housingType === "multi" && !v.ltv.priorDepositPending ? `<p class="fh-sub">선순위 보증금 ${esc(intake.amountLabel(v.ltv.prior10k))} · ${esc(intake.confirmedSource())} 기준</p>` : ""}
             <div class="fh-tags">${v.tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>
@@ -392,8 +390,8 @@
           ${!needsRegistry ? `<p>근저당 채권최고액 ${esc(intake.amountLabel(v.ltv.mortgage10k))}</p>` : ""}
           <button type="button" class="fh-btn primary" data-action="intake-tab" data-target="registry">${original && !needsRegistry ? "등기부 원문 근거 보기" : "이 매물 등기부 확인"}</button>
           ${landlordStatus ? `<p>${v.ltv.priorDepositPending ? "선순위 보증금 미확인" : "선순위 보증금 확인"} · ${esc(landlordStatus)}</p>
-            <button type="button" class="fh-btn" data-action="intake-tab" data-target="landlord">${landlordStatus === "요청 전" || landlordStatus === "요청 만료" ? "집주인에게 남은 서류 한 번에 요청" : "집주인 서류 접수함"}</button>` : ""}
-          <button type="button" class="fh-btn" data-action="intake-tab" data-target="hub">서류·인증 한눈에 보기</button>
+            <button type="button" class="fh-btn" data-action="intake-tab" data-target="landlord">${landlordStatus === "요청 전" || landlordStatus === "요청 만료" ? "임대인 미제출 서류 일괄 요청" : "집주인 서류 접수함"}</button>` : ""}
+          <button type="button" class="fh-btn" data-action="intake-tab" data-target="hub">서류·인증 현황</button>
         </aside>
       </section>`;
   }
@@ -401,7 +399,7 @@
   function renderLtv(v) {
     const l = v.ltv;
     if (l.mortgagePending || l.priorDepositPending || !st.depositKnown) return "";
-    if (!l.price10k) return `<section class="fh-card"><h3>집값 대비 빚</h3><p class="fh-sub">집값이 없어 비율을 계산하지 못했어요. 정보 입력에서 집값을 입력하세요.</p></section>`;
+    if (!l.price10k) return `<section class="fh-card"><h3>집값 대비 빚</h3><p class="fh-sub">집값 미입력 · 비율 산출 불가 (정보 입력 탭에서 입력)</p></section>`;
     const scale = Math.max(100, (l.ratioPct || 0) + 8);
     const pct = (x) => ((x || 0) / l.price10k) * 100;
     const seg = (cls, x, label) =>
@@ -410,11 +408,11 @@
     const h90 = l.headroom10k["90"];
     const headroom =
       h80 > 0
-        ? ["safe", `현재 입력값은 집값의 80% 기준보다 <b>${esc(money(h80))}</b> 낮아요.`]
+        ? ["safe", `80% 기준 대비 여유 <b>${esc(money(h80))}</b>`]
         : h90 >= 0
-          ? ["caution", h90 === 0 ? "현재 입력값은 집값의 90%에 해당해요." : `집값의 80% 이상이에요. 90% 기준까지 ${esc(money(h90))} 남았어요.`]
-          : ["danger", `현재 입력값이 집값의 90%를 <b>${esc(money(-h90))}</b> 넘었어요.`];
-    headroom[1] += " 실제 보증 한도는 보증기관이 인정하는 주택가격과 선순위채권에 따라 달라져요.";
+          ? ["caution", h90 === 0 ? "집값 대비 90% 도달" : `80% 이상 · 90% 기준까지 잔여 ${esc(money(h90))}`]
+          : ["danger", `90% 기준 초과 <b>${esc(money(-h90))}</b>`];
+    headroom[1] += " · 실제 보증 한도: 보증기관 인정 주택가격·선순위채권에 따라 상이";
     return `
       <section class="fh-card">
         <div class="fh-card-head">
@@ -460,7 +458,7 @@
       </button>`;
     return `
       <section class="fh-card">
-        <div class="fh-card-head"><h3>주요 판정 결과</h3><span class="fh-sub-inline">항목 ${v.checks.length}개를 기준과 비교</span></div>
+        <div class="fh-card-head"><h3>주요 판정 결과</h3><span class="fh-sub-inline">기준 대비 ${v.checks.length}개 항목</span></div>
         <div class="fh-counts">
           ${cell("pass", "통과", c.pass)}${cell("caution", "주의", c.caution)}${cell("danger", "위험", c.danger)}${cell("unknown", "미확인", c.unknown)}
         </div>
@@ -519,12 +517,12 @@
     const housing = e.housingType || st.base.property.housingType;
     return `
       <form class="fh-form" data-action="edits">
-        <p class="fh-sub">모르는 칸은 비워 두거나 '모름'으로 두세요. 값을 넣을 때마다 판정·적정 보증금·반환 순위가 다시 계산돼요.</p>
+        <p class="fh-sub">미확인 항목: 공란 또는 '모름' · 입력 시 판정·적정 보증금·반환 순위 재계산</p>
         <h4 class="fh-group">매물</h4>
         <div class="fh-form-grid">
           ${field("매물 보증금 (만원)", numInput("deposit10k", e.deposit10k, `현재 ${st.base.deposit10k ?? ""} (추정)`), `${hint("deposit10k")} 네이버 부동산·직방 등에서 본 금액`)}
-          <label class="fh-field"><span>본 곳</span><select name="listingSource"><option value="">선택 안 함</option>${LISTING_SOURCES.map((x) => `<option ${e.listingSource === x ? "selected" : ""}>${x}</option>`).join("")}</select><small>핏홈은 다른 플랫폼을 자동 수집하지 않아요</small></label>
-          ${field("매물 링크 (선택)", `<input type="url" name="listingUrl" value="${esc(e.listingUrl || "")}" placeholder="https://">`, "리포트에 함께 남겨 두는 용도예요")}
+          <label class="fh-field"><span>본 곳</span><select name="listingSource"><option value="">선택 안 함</option>${LISTING_SOURCES.map((x) => `<option ${e.listingSource === x ? "selected" : ""}>${x}</option>`).join("")}</select><small>타 플랫폼 자동 수집 없음</small></label>
+          ${field("매물 링크 (선택)", `<input type="url" name="listingUrl" value="${esc(e.listingUrl || "")}" placeholder="https://">`, "리포트 기록용")}
           <div class="fh-field"><span>주택 유형</span>${seg("housingType", HOUSING, housing)}</div>
         </div>
         <h4 class="fh-group">집값</h4>
@@ -553,14 +551,14 @@
           <div class="fh-field"><span>임대인 세금 체납</span>${seg("taxArrears", TRI, shown("taxArrears"))}</div>
           <div class="fh-field"><span>전세보증보험 가입</span>${seg("guaranteeEligible", [["yes", "가능"], ["no", "불가"], ["unknown", "모름"]], shown("guaranteeEligible"))}</div>
           <div class="fh-field"><span>건축물 용도</span>${seg("use", [["residential", "주거용"], ["nonresidential", "근생 등 비주거"], ["unknown", "모름"]], (e.useEdited || e.use === "nonresidential" ? e.use : st.base.building.use) || "unknown")}</div>
-          <div class="fh-field"><span>위반건축물</span>${seg("violation", TRI, e.violation || "unknown")}<small>건축물대장 첫 장 상단에 '위반건축물' 표시가 있는지 보세요 (정부24 무료)</small></div>
+          <div class="fh-field"><span>위반건축물</span>${seg("violation", TRI, e.violation || "unknown")}<small>건축물대장 첫 장 상단 '위반건축물' 표기 여부 (정부24 무료 발급)</small></div>
         </div>
         <h4 class="fh-group">계약 일정 · 계산 가정</h4>
         <div class="fh-form-grid">
           ${field("계약일", `<input type="date" name="contractDate" value="${esc(e.contractDate || "")}">`)}
           ${field("잔금·입주일", `<input type="date" name="moveInDate" value="${esc(e.moveInDate || "")}">`)}
           ${field("계약 만료일", `<input type="date" name="endDate" value="${esc(e.endDate || "")}">`, "비우면 입주일 + 2년")}
-          ${field("경매 낙찰가율 가정 (%)", `<input type="number" min="30" max="120" name="auctionRatePct" value="${esc(e.auctionRatePct ?? "")}" placeholder="${esc(st.verdict?.repayment?.ratePct ?? "")}">`, "반환 순위 계산에 쓰는 값이에요")}
+          ${field("경매 낙찰가율 가정 (%)", `<input type="number" min="30" max="120" name="auctionRatePct" value="${esc(e.auctionRatePct ?? "")}" placeholder="${esc(st.verdict?.repayment?.ratePct ?? "")}">`, "반환 순위 계산용")}
         </div>
         <div class="fh-form-actions">
           <button type="button" class="fh-btn" data-action="reset-edits">입력 초기화</button>
@@ -638,7 +636,7 @@
         )
         .join("")}</div>
       <h4 class="fh-group">추천 특약</h4>
-      <p class="fh-sub">판정 결과에 맞춰 골랐어요. 참고 문구이니 계약 전 전문가 검토를 권해요.</p>
+      <p class="fh-sub">판정 결과 기준 선별 · 참고 문구 · 계약 전 전문가 검토 권장</p>
       <div class="fh-list">${v.clauses
         .map(
           (c) => `<div class="fh-item"><div class="fh-row"><strong>${esc(c.title)}</strong><button class="fh-btn" type="button" data-action="copy" data-text="${esc(c.text)}">문구 복사</button></div>
@@ -653,7 +651,7 @@
     return `
       <div class="fh-card-head"><h4 class="fh-group">계약 후 관리</h4>
         ${a.hasDates ? `<button class="fh-btn" type="button" data-action="ics">휴대폰 일정으로 저장</button>` : `<button class="fh-btn" type="button" data-action="tab" data-tab="registry">계약일·입주일 넣기</button>`}</div>
-      <p class="fh-sub">${a.hasDates ? "넣은 날짜로 할 일을 계산했어요. 일정 파일(.ics)로 저장하면 알림을 받을 수 있어요." : "정보 입력 탭에 계약일·입주일을 넣으면 날짜가 계산돼요."} </p>
+      <p class="fh-sub">${a.hasDates ? "입력 날짜 기준 일정 산출 · .ics 저장 시 알림 등록 가능" : "계약일·입주일 미입력 (정보 입력 탭)"} </p>
       <ol class="fh-after">${a.items
         .map(
           (i) => `<li class="ph-${esc(i.phase)}">
@@ -673,7 +671,7 @@
       <div class="fh-guarantee is-${cls}">
         <div class="fh-row"><strong>전세보증금 반환보증 가입 가능성</strong>${chip(cls === "pass" ? "pass" : cls)}</div>
         <p class="fh-big">${esc(g.statusLabel)}</p>
-        ${v.ltv.priorDepositPending || v.ltv.mortgagePending || !st.depositKnown ? "<p>보증금과 선순위 채권을 확인하면 예상 한도를 계산해요.</p>" : `<p>보증보험 가입선(최대 보증금): <b>${esc(money(g.hugMax10k))}</b> <small>${esc(g.hugBasis)}</small></p>`}
+        ${v.ltv.priorDepositPending || v.ltv.mortgagePending || !st.depositKnown ? `<p>${[!st.depositKnown && "보증금", v.ltv.mortgagePending && "근저당", v.ltv.priorDepositPending && "선순위 보증금"].filter(Boolean).join("·")} 미확인 · 예상 한도 산출 불가</p>` : `<p>보증보험 가입선(최대 보증금): <b>${esc(money(g.hugMax10k))}</b> <small>${esc(g.hugBasis)}</small></p>`}
         ${g.blockers.length ? `<p class="is-danger-text">막히는 이유: ${esc(g.blockers.join(" · "))}</p>` : ""}
         ${g.unknowns.length ? `<p class="fh-sub">확인이 필요한 값: ${esc(g.unknowns.join(", "))}</p>` : ""}
       </div>
@@ -690,7 +688,7 @@
           (p) => `<div class="fh-item"><div class="fh-row"><strong>${esc(p.name)}</strong><a class="fh-btn" href="${esc(p.link.url)}" target="_blank" rel="noopener">${esc(p.link.label)} ↗</a></div><p>${esc(p.what)}</p></div>`
         )
         .join("")}</div>
-      <p class="fh-sub">상품 조건은 기관 사정에 따라 바뀌어요. 가입 전 각 기관에서 최종 확인하세요.</p>`;
+      <p class="fh-sub">상품 조건 변동 가능 · 가입 전 기관별 최종 확인 필요</p>`;
   }
 
   function renderDepositGuide(v) {
@@ -709,7 +707,7 @@
       <section class="fh-card">
         <div class="fh-card-head"><h3>${pending ? "시세와 보증금" : "시세·적정 보증금"}</h3>${g.marketJeonse10k || g.nearbyJeonse10k ? srcChip(g.marketIsEstimate ? "estimate" : "trade", g.marketIsEstimate ? "시세 · 추정" : "시세 · 실거래") : srcChip("none", "주변 시세 미확인")}</div>
         ${pending ? `<div class="fh-evidence-pending"><h4>${esc(missing[0][0])}</h4>
-          <p>${esc(missing.map(item => item[1]).join(" · "))} 확인 후 안전선과 예상 회수액을 계산할 수 있어요.</p></div>`
+          <p>${esc(missing.map(item => item[1]).join(" · "))} 확인 필요 · 안전선·예상 회수액 산출 대기</p></div>`
           : `<p class="fh-headroom is-${g.lines[0].fits === false ? "caution" : "safe"}">${esc(g.headline)}</p>`}
         <dl class="fh-numbers">
           <div><dt>이 매물 보증금</dt><dd>${st.depositKnown ? esc(money(g.deposit10k)) : "미입력"}</dd><dd class="fh-small">${st.depositKnown ? esc(g.listingSource || "입력값") : '<button type="button" class="fh-btn" data-action="tab" data-tab="registry">보증금 입력</button>'}</dd></div>
@@ -740,7 +738,7 @@
     return `
       <section class="fh-card">
         <div class="fh-card-head"><h3>보증금 반환 순위 <em>경매로 넘어가면</em></h3><span class="src-chip">낙찰가율 ${esc(r.ratePct)}% 가정</span></div>
-        <p class="fh-sub">이 집이 <b>${esc(money(r.sale10k))}</b>에 낙찰되면 아래 순서대로 나눠 받아요. 위에 있을수록 먼저 받아요.</p>
+        <p class="fh-sub">낙찰가 <b>${esc(money(r.sale10k))}</b> 가정 · 배당 순위 (상단 우선)</p>
         <ol class="fh-waterfall">${r.steps
           .map(
             (s, i) => `<li class="${s.isMine ? "is-mine" : ""} ${s.known ? "" : "is-unknown"}">
@@ -752,7 +750,7 @@
           )
           .join("")}</ol>
         <p class="fh-headroom is-${r.myLoss10k ? "danger" : r.isOptimistic ? "caution" : "safe"}">내 보증금 ${esc(money(deposit))} 중 <b>${esc(money(r.myRecovered10k))}</b> 회수 예상 (${esc(r.recoveryPct)}%)${r.myLoss10k ? ` · <b>${esc(money(r.myLoss10k))}</b> 못 받을 위험` : ""}</p>
-        ${r.isOptimistic ? `<p class="fh-sub">${esc(r.unknown.length ? `${r.unknown.join(", ")}을(를) 몰라 0으로 계산했어요. ` : "")}실제 회수액은 이보다 적을 수 있어요.</p>` : ""}
+        ${r.isOptimistic ? `<p class="fh-sub">${esc(r.unknown.length ? `미확인 채무 0원 가정: ${r.unknown.join(", ")} · ` : "")}실제 회수액 감소 가능</p>` : ""}
         <details class="fh-basis"><summary>계산 기준</summary><ul>${r.basis.map((b) => `<li>${esc(b)}</li>`).join("")}<li>지역 구분: ${esc(r.region)}</li></ul></details>
       </section>`;
   }
@@ -785,27 +783,27 @@
                   <time>${esc(e.date || "-")}</time><div><strong>${esc(e.title)}</strong><p>${esc(e.detail || "")}</p></div></li>`
               )
               .join("")}</ul>`
-          : `<p class="fh-sub">기록이 없어요. 등기부 입력 탭에 값을 넣으면 이곳에 쌓여요.</p>`
+          : `<p class="fh-sub">기록 없음 · 등기부 입력 시 누적</p>`
       }
       <div class="fh-card-head fh-feedback-head"><h4 class="fh-group">문제 제보</h4><span class="src-chip"><span class="fh-live"></span>실시간 · 15초마다 갱신</span></div>
-      <p class="fh-sub">살았거나 다녀온 분, 이웃·중개사의 제보를 받아요. 핏홈이 확인하기 전까지 '미검증'으로 표시되고, 판정에는 주의 신호 하나로만 반영돼요.</p>
+      <p class="fh-sub">거주자·방문자·이웃·중개사 제보 · 검증 전 '미검증' 표시 · 판정 반영: 주의 신호 1건</p>
       <div class="fh-feedback">
         <div class="fh-list">${
           st.feedback.length
             ? st.feedback
                 .map((f) => `<div class="fh-item"><div class="fh-row"><strong>${esc(f.categoryLabel)} · ${esc(f.roleLabel)}</strong><span class="r-chip r-caution">${esc(f.statusLabel)}</span></div><p>${esc(f.text)}</p><small>${esc((f.createdAt || "").replace("T", " "))}</small></div>`)
                 .join("")
-            : `<p class="fh-sub">아직 제보가 없어요.</p>`
+            : `<p class="fh-sub">제보 없음</p>`
         }</div>
-        ${window.FITHOME_STATIC ? `<p class="fh-sub">정적 데모(GitHub Pages)에서는 제보를 저장하지 않아요. 서버 버전에서 이용해 주세요.</p>` : `<form class="fh-feedback-form" data-action="feedback">
+        ${window.FITHOME_STATIC ? `<p class="fh-sub">정적 데모(GitHub Pages) 제보 저장 미지원 · 서버 버전 전용</p>` : `<form class="fh-feedback-form" data-action="feedback">
           <select name="category" aria-label="제보 종류">
-            <option value="info">정보가 달라요</option><option value="condition">집 상태 문제 (누수·곰팡이 등)</option>
+            <option value="info">정보 불일치</option><option value="condition">집 상태 문제 (누수·곰팡이 등)</option>
             <option value="landlord">임대인·중개사 문제</option><option value="other">기타</option>
           </select>
           <select name="role" aria-label="제보자">
             <option value="visitor">방문자</option><option value="tenant">세입자</option><option value="neighbor">이웃</option><option value="broker">중개사</option>
           </select>
-          <textarea name="text" maxlength="500" placeholder="예) 욕실 천장에 누수 자국이 있어요" aria-label="제보 내용"></textarea>
+          <textarea name="text" maxlength="500" placeholder="예) 욕실 천장 누수 자국" aria-label="제보 내용"></textarea>
           <button class="fh-btn primary" type="submit">제보 보내기</button>
         </form>`}
       </div>`;
@@ -833,14 +831,14 @@
         </header>
         <div class="fh-report-body">
           ${renderSummary(v)}
-          ${st.tab === "detail" ? renderDepositGuide(v) + renderLtv(v) + renderRepayment(v) + renderResults(v) : ""}
+          ${st.tab === "detail" ? renderResults(v) + renderDepositGuide(v) + renderLtv(v) + renderRepayment(v) : ""}
           <section class="fh-card fh-tabcard">
             <nav class="fh-tabs" role="tablist">${TABS.map(
               ([key, label]) => `<button type="button" role="tab" aria-selected="${st.tab === key}" class="${st.tab === key ? "is-active" : ""}" data-action="tab" data-tab="${key}">${label}</button>`
             ).join("")}</nav>
             <div class="fh-tabbody">${tabBody}</div>
           </section>
-          <p class="fh-notice">${esc(v.notice)} 가격이 '추정'인 항목은 국토부 실거래 연동 전 계산값이에요.</p>
+          <p class="fh-notice">${esc(v.notice)} · '추정' 표기 가격: 국토부 실거래 연동 전 계산값</p>
         </div>
       </div>`;
     const nextScroller = node.querySelector(".fh-report-body");
@@ -866,14 +864,14 @@
     a.download = `핏홈_${name}_계약일정.ics`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toast("일정 파일을 저장했어요");
+    toast("일정 파일 저장 완료");
   }
 
   async function rerender() {
     const position = reportPosition(overlay());
     st.verdict = null;
     const pendingSheet = overlay()?.querySelector(".fh-report-sheet");
-    if (pendingSheet) pendingSheet.innerHTML = `<div class="fh-report-loading">입력값으로 다시 판정하고 있어요…</div>`;
+    if (pendingSheet) pendingSheet.innerHTML = `<div class="fh-report-loading">입력값 기준 재판정 중…</div>`;
     try {
       if (!await evaluate()) return false;
       render(position);
@@ -882,7 +880,7 @@
       st.verdict = null;
       const sheet = overlay()?.querySelector(".fh-report-sheet");
       if (sheet) {
-        sheet.innerHTML = `<div class="fh-report-loading">다시 판정하지 못했어요: ${esc(error.message)}<br>이전 판정은 지웠어요. 입력값을 확인한 뒤 다시 시도해 주세요.
+        sheet.innerHTML = `<div class="fh-report-loading">재판정 실패: ${esc(error.message)}<br>이전 판정 삭제됨 · 입력값 확인 후 재시도 필요
           <button type="button" class="fh-btn" data-action="retry">다시 시도</button> <button type="button" class="fh-btn" data-action="reset-edits">입력 초기화</button> <button type="button" class="fh-btn" data-action="close">닫기</button></div>`;
       }
       return false;
@@ -950,7 +948,7 @@
       else if (action === "reset-edits") {
         store.set(`${key}.edits`, {});
         store.set(`${key}.overrides`, {});
-        if (await rerender()) toast("입력값을 지웠어요");
+        if (await rerender()) toast("입력값 삭제 완료");
       } else if (action === "retry") {
         await rerender();
       }
@@ -964,7 +962,7 @@
         const requests = store.get(`${key}.requests`, {});
         requests[t.dataset.id] = t.value;
         store.set(`${key}.requests`, requests);
-        if (await rerender()) toast(t.value === "refused" || t.value === "noResponse" ? "거절·무응답을 위험 신호로 반영했어요" : "요청 상태를 기록했어요");
+        if (await rerender()) toast(t.value === "refused" || t.value === "noResponse" ? "거절·무응답 위험 신호 반영" : "요청 상태 기록 완료");
       } else if (action === "override") {
         const o = store.get(`${key}.overrides`, {});
         o[t.dataset.field] = t.value;
@@ -1006,7 +1004,7 @@
       if (form.dataset.action === "edits") {
         saveEdits(key, readEdits(form));
         st.tab = "detail";
-        if (await rerender()) toast("입력값으로 다시 판정했어요");
+        if (await rerender()) toast("입력값 기준 재판정 완료");
       } else if (form.dataset.action === "feedback") {
         const data = new FormData(form);
         try {
@@ -1015,7 +1013,7 @@
             body: JSON.stringify({ key, category: data.get("category"), role: data.get("role"), text: data.get("text") }),
           });
           await loadFeedback();
-          if (await rerender()) toast("제보가 접수됐어요. 확인 전까지 '미검증'으로 표시돼요");
+          if (await rerender()) toast("제보 접수 완료 · 검증 전 '미검증' 표시");
         } catch (error) {
           toast(error.message);
         }
@@ -1031,7 +1029,7 @@
       await rerender();
     },
     recalculate: async () => {
-      if (!await rerender()) throw new Error("판정을 갱신하지 못했어요. 다시 시도해 주세요.");
+      if (!await rerender()) throw new Error("판정 갱신 실패 · 재시도 필요");
     },
   });
 

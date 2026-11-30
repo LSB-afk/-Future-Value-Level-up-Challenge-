@@ -2,10 +2,10 @@
   "use strict";
 
   const documents = {
-    fixedDate: ["확정일자 부여현황", "확정일자 자료 또는 건물 전체 선순위 보증금 총액과 기준일이 적힌 임대인 확인서를 선택해 주세요."],
-    moveIn: ["전입세대확인서", "방문 발급한 전입세대확인서를 제출해 주세요. 스캔한 이미지만 있으면 자동 판독이 어려울 수 있습니다."],
-    nationalTax: ["국세 납세증명서", "임대인의 국세 납세증명서를 선택해 주세요."],
-    localTax: ["지방세 납세증명서", "임대인의 지방세 납세증명서를 선택해 주세요."],
+    fixedDate: ["확정일자 부여현황", "확정일자 자료 또는 건물 전체 선순위 보증금 총액·기준일 기재 임대인 확인서 선택 필요"],
+    moveIn: ["전입세대확인서", "방문 발급 전입세대확인서 제출 필요 · 스캔 이미지만 있는 경우 자동 판독이 어려울 수 있음"],
+    nationalTax: ["국세 납세증명서", "임대인 국세 납세증명서 선택 필요"],
+    localTax: ["지방세 납세증명서", "임대인 지방세 납세증명서 선택 필요"],
   };
   const limit = 4 * 1024 * 1024;
   const form = document.getElementById("request");
@@ -49,7 +49,7 @@
     let result;
     try { result = await response.json(); } catch { /* preserve a useful server error below */ }
     if (!response.ok || !result?.ok) {
-      throw new Error(result?.error || "요청 내용을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+      throw new Error(result?.error || "요청 내용 조회 실패 · 잠시 후 재시도");
     }
     return result;
   }
@@ -92,7 +92,7 @@
       input.removeAttribute("aria-invalid");
       if (file && (!file.size || file.size > limit)) {
         input.value = "";
-        error.textContent = "비어 있지 않은 4MB 이하 PDF를 선택해 주세요.";
+        error.textContent = "PDF 재선택 필요(0바이트 초과·4MB 이하)";
         input.setAttribute("aria-invalid", "true");
       }
       badge.textContent = input.files.length ? (row.sent ? "교체할 파일 선택됨" : "파일 선택됨") : row.sent ? row.sentLabel : "제출 전";
@@ -106,17 +106,17 @@
   async function load() {
     retry.hidden = true;
     if (!recipientToken) {
-      notice.textContent = "제출 링크가 없습니다. 임차인에게 받은 링크 전체를 열어 주세요.";
+      notice.textContent = "제출 링크 없음 · 임차인 전달 링크 전체 열기 필요";
       return;
     }
-    notice.textContent = "요청 내용을 불러오는 중입니다.";
+    notice.textContent = "요청 내용 조회 중";
     try {
       const request = await post("recipient", {});
       const kinds = request.requested.filter(kind => Object.hasOwn(documents, kind));
-      if (!kinds.length) throw new Error("이 링크에는 제출할 서류가 없습니다.");
+      if (!kinds.length) throw new Error("제출 대상 서류 없음");
       const terms = request.consent?.terms;
       if (!request.consent?.version || !Array.isArray(terms) || !terms.length) {
-        throw new Error("제출 동의 내용을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+        throw new Error("제출 동의 내용 조회 실패 · 잠시 후 재시도");
       }
       // 서버가 내려준 문안만 표시하고, 제출할 때 같은 버전으로 동의했음을 보낸다.
       consentVersion = request.consent.version;
@@ -147,11 +147,11 @@
 
   async function readFile(file) {
     if (file.size > limit || await file.slice(0, 5).text() !== "%PDF-") {
-      throw new Error("PDF 형식인지 확인한 후 4MB 이하 파일을 다시 선택해 주세요.");
+      throw new Error("PDF 형식·4MB 이하 확인 후 파일 재선택 필요");
     }
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error("파일을 읽을 수 없습니다. 다시 선택해 주세요."));
+      reader.onerror = () => reject(new Error("파일 읽기 실패 · 재선택 필요"));
       reader.onload = () => resolve(reader.result.split(",")[1]);
       reader.readAsDataURL(file);
     });
@@ -192,10 +192,10 @@
     const failures = selected.length - completed;
     if (failures) {
       message.classList.add("error");
-      message.textContent = completed + "개 제출, " + failures + "개 실패. 각 서류의 오류를 확인한 뒤 다시 제출해 주세요.";
+      message.textContent = completed + "건 제출 · " + failures + "건 실패 · 서류별 오류 확인 후 재제출 필요";
     } else {
       consent.checked = false;
-      message.textContent = completed + "개 서류를 제출했습니다. 요청자가 리포트에서 확인할 수 있습니다.";
+      message.textContent = completed + "건 제출 완료 · 요청자 리포트에서 확인 가능";
     }
   });
 

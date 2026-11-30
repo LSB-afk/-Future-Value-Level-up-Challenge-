@@ -21,7 +21,7 @@ def find_apartment(raw: dict[str, list[str]]) -> dict:
     query = (single_value(raw, "q") or single_value(raw, "name") or property_id).lower()
     apartments, _, _, _ = load_apartments()
     if not query:
-        raise ValueError("id 또는 q 파라미터가 필요합니다.")
+        raise ValueError("id 또는 q 파라미터 필요")
 
     for item in apartments:
         if str(item.get("id", "")).lower() == query:
@@ -37,7 +37,7 @@ def find_apartment(raw: dict[str, list[str]]) -> dict:
     if matches:
         return sorted(matches, key=lambda item: item.get("households", 0), reverse=True)[0]
 
-    raise ValueError(f"단지 정보를 찾을 수 없습니다: {query}")
+    raise ValueError(f"단지 정보 없음: {query}")
 
 
 def comparison_candidates(limit: int = 80) -> list[dict]:
@@ -68,7 +68,7 @@ def property_detail_response(raw: dict[str, list[str]]) -> dict:
             "complete": bool(meta.get("complete")),
             "totalRecords": int(meta.get("totalRecords") or len(apartments)),
             "availableRecords": int(meta.get("recordsWithCoordinates") or len(apartments)),
-            "note": "아파트 상세 정보는 실데이터 필드와 추정/연계 예정 필드를 dataStatus로 구분합니다.",
+            "note": "아파트 상세 정보는 실데이터·추정·연계 예정 필드를 dataStatus로 구분",
         },
         "integrations": {**apartment_credential_status(), **price_credential_status()},
     }

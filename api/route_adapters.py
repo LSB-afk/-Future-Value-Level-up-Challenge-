@@ -258,7 +258,7 @@ def normalize_address_key(value: str) -> str:
 def resolve_location(query: str, known_locations: dict[str, dict[str, Any]]) -> dict[str, Any]:
     value = (query or "").strip()
     if not value:
-        raise ValueError("위치 값이 비어 있습니다.")
+        raise ValueError("위치 값 공란")
 
     coordinate = parse_coordinate_text(value)
     if coordinate:
@@ -290,7 +290,7 @@ def resolve_location(query: str, known_locations: dict[str, dict[str, Any]]) -> 
         return kakao
 
     raise ValueError(
-        f"'{value}'를 좌표로 변환하지 못했습니다. 상세 주소 검색은 {KAKAO_KEY_ENV}가 필요합니다. 키가 없으면 기본 제공 대표 주소, 생활권명, 목적지명 또는 '37.5405,127.0692' 형식의 좌표를 입력하세요."
+        f"'{value}' 좌표 변환 실패. 상세 주소 검색은 {KAKAO_KEY_ENV} 필요. 키 없을 시 기본 제공 대표 주소·생활권명·목적지명 또는 '37.5405,127.0692' 형식 좌표 입력"
     )
 
 
@@ -426,7 +426,7 @@ def _normalize_odsay(payload: dict[str, Any], origin: dict[str, Any], destinatio
         },
         "steps": steps,
         "coordinates": [origin, destination],
-        "notice": "ODsay 실시간 대중교통 경로 API 결과입니다. 지도 경로선은 출발·도착 좌표 기준으로 표시합니다.",
+        "notice": "ODsay 실시간 대중교통 경로 API 결과. 지도 경로선은 출발·도착 좌표 기준 표시",
     }
 
 
@@ -462,7 +462,7 @@ def _extract_tmap_itineraries(payload: dict[str, Any]) -> list[dict[str, Any]]:
 def _normalize_tmap(payload: dict[str, Any], origin: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
     itineraries = _extract_tmap_itineraries(payload)
     if not itineraries:
-        message = payload.get("error", {}).get("message") or payload.get("message") or "TMAP 경로 응답이 비어 있습니다."
+        message = payload.get("error", {}).get("message") or payload.get("message") or "TMAP 경로 응답 공란"
         raise RuntimeError(message)
 
     route = min(itineraries, key=lambda item: _safe_int(item.get("totalTime") or item.get("duration"), 999999))
@@ -511,7 +511,7 @@ def _normalize_tmap(payload: dict[str, Any], origin: dict[str, Any], destination
         },
         "steps": steps,
         "coordinates": coordinates,
-        "notice": "TMAP 대중교통 경로 API 결과입니다.",
+        "notice": "TMAP 대중교통 경로 API 결과",
     }
 
 
@@ -543,7 +543,7 @@ def route_with_tmap(origin: dict[str, Any], destination: dict[str, Any]) -> dict
 def _normalize_tmap_car(payload: dict[str, Any], origin: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
     features = payload.get("features") or []
     if not isinstance(features, list) or not features:
-        message = payload.get("error", {}).get("message") or payload.get("message") or "TMAP 자동차 경로 응답이 비어 있습니다."
+        message = payload.get("error", {}).get("message") or payload.get("message") or "TMAP 자동차 경로 응답 공란"
         raise RuntimeError(message)
 
     summary_props = next(
@@ -632,7 +632,7 @@ def _normalize_tmap_car(payload: dict[str, Any], origin: dict[str, Any], destina
         },
         "steps": steps,
         "coordinates": coordinates,
-        "notice": "TMAP 자동차 경로안내 API 결과입니다. 교통정보 옵션을 포함해 실제 도로 경로를 표시합니다.",
+        "notice": "TMAP 자동차 경로안내 API 결과. 교통정보 옵션 포함, 실제 도로 경로 표시",
     }
 
 
@@ -668,7 +668,7 @@ def route_with_tmap_car(origin: dict[str, Any], destination: dict[str, Any]) -> 
 def _normalize_tmap_walk(payload: dict[str, Any], origin: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
     features = payload.get("features") or []
     if not isinstance(features, list) or not features:
-        message = payload.get("error", {}).get("message") or payload.get("message") or "TMAP 보행자 경로 응답이 비어 있습니다."
+        message = payload.get("error", {}).get("message") or payload.get("message") or "TMAP 보행자 경로 응답 공란"
         raise RuntimeError(message)
 
     summary_props = next(
@@ -753,7 +753,7 @@ def _normalize_tmap_walk(payload: dict[str, Any], origin: dict[str, Any], destin
         },
         "steps": steps,
         "coordinates": coordinates,
-        "notice": "TMAP 보행자 경로안내 API 결과입니다. 실제 보행 경로를 지도에 표시합니다.",
+        "notice": "TMAP 보행자 경로안내 API 결과. 실제 보행 경로 지도 표시",
     }
 
 
@@ -832,7 +832,7 @@ def _normalize_tmap_bicycle(payload: dict[str, Any], origin: dict[str, Any], des
         "transportMode": "bicycle",
         "summary": summary,
         "steps": steps,
-        "notice": "TMAP 보행자 경로안내 API의 실제 보행 경로선을 기반으로 자전거 평균 주행속도 15km/h를 적용한 예상 경로입니다. 자전거 전용 경로 API 결과는 아닙니다.",
+        "notice": "TMAP 보행자 경로안내 API 실제 보행 경로선 기반 · 자전거 평균 주행속도 15km/h 적용 예상 경로. 자전거 전용 경로 API 결과 아님",
     }
 
 
@@ -965,7 +965,7 @@ def fallback_route(
         "summary": summary,
         "steps": steps,
         "coordinates": [origin, destination],
-        "notice": f"현재 프로토타입은 {mode_label} 이동을 거리 기반으로 추정합니다. 실제 경로 API 연동 시 도로망 기반 최적 경로로 대체됩니다. 사유: {reason}",
+        "notice": f"현재 프로토타입은 {mode_label} 이동을 거리 기반으로 추정. 실제 경로 API 연동 시 도로망 기반 최적 경로로 대체. 사유: {reason}",
     }
 
 

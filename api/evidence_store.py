@@ -65,14 +65,14 @@ def issue_registry(result, document_hash):
 def resolve_registry(token, address):
     """(values, None) for a live ID issued for this address, else (None, reason)."""
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
-        return None, "등기 근거 번호 형식이 올바르지 않습니다."
+        return None, "등기 근거 번호 형식 오류"
     with _db() as conn:
         row = conn.execute("SELECT address, detail FROM evidence WHERE key=? AND kind='registry' AND expires>?",
                            (_key(token), int(time.time()))).fetchone()
     if row is None:
-        return None, "등기 근거가 만료됐거나 없습니다. 등기부를 다시 대조해 주세요."
+        return None, "등기 근거 만료 또는 없음 · 등기부 재대조 필요"
     if not isinstance(address, str) or row[0] != _address_key(address):
-        return None, "다른 주소의 등기 근거입니다."
+        return None, "다른 주소의 등기 근거"
     return json.loads(row[1]), None
 
 
@@ -84,7 +84,7 @@ def apply_registry(payload, token):
         values, reason = resolve_registry(token, (payload.get("property") or {}).get("address", ""))
     except (sqlite3.Error, DocumentRequestError, OSError):
         # Fail closed: without the stored reading, typed values stay "input".
-        values, reason = None, "등기 근거를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요."
+        values, reason = None, "등기 근거 확인 실패 · 잠시 후 재시도"
     if values is None:
         return payload, {"status": "rejected", "reason": reason}
     registry = dict(payload.get("registry") or {})

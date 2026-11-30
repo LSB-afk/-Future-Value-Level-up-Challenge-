@@ -165,7 +165,7 @@ def _fetch_rows(api_key: str) -> list[dict[str, Any]]:
     result = service.get("RESULT") or {}
     code = str(result.get("CODE") or "")
     if code and code != "INFO-000":
-        message = result.get("MESSAGE") or "서울시 대기환경 API 호출에 실패했습니다."
+        message = result.get("MESSAGE") or "서울시 대기환경 API 호출 실패"
         raise RuntimeError(f"{code}: {message}")
 
     rows = service.get("row") or []
@@ -179,7 +179,7 @@ def seoul_air_response(raw: dict[str, list[str]]) -> dict[str, Any]:
     api_key = _env_key()
     district = _single_value(raw, "district")
     if not district:
-        return {"ok": False, "error": "구 이름이 필요합니다.", "integrations": seoul_air_status()}
+        return {"ok": False, "error": "구 이름 필요", "integrations": seoul_air_status()}
 
     if not api_key:
         return {

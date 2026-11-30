@@ -155,7 +155,7 @@ def deposit_guide(inp: dict, ltv: dict) -> dict:
 
     hug = hug_limit(inp, ltv)
     lines = [
-        {"id": "safe70", "label": "핏홈 주의선 (70%)", "max10k": cap(70), "note": "핏홈은 집값 대비 보증금과 선순위채권 합계가 70% 이상이면 주의로 표시해요."},
+        {"id": "safe70", "label": "핏홈 주의선 (70%)", "max10k": cap(70), "note": "집값 대비 보증금·선순위채권 합계 70% 이상 시 주의 표시"},
         {"id": "gaptong80", "label": "깡통전세 경계 (80%)", "max10k": cap(80), "note": "넘으면 깡통전세로 보는 실무 기준"},
         {"id": "hug", "label": "HUG 보증금 한도 추정", "max10k": hug["max10k"], "note": hug["basis"]},
     ]
@@ -170,15 +170,15 @@ def deposit_guide(inp: dict, ltv: dict) -> dict:
     compare = jeonse or nearby
     gap_pct = round((deposit - compare) / compare * 100, 1) if compare and deposit else None
     if deposit is None:
-        market_note = "계약 보증금을 입력하면 전세 시세와 비교할 수 있어요."
+        market_note = "시세 비교에 필요한 값 · 계약 보증금"
     elif gap_pct is None:
-        market_note = "비교할 전세 시세가 없어요."
+        market_note = "비교할 전세 시세 없음"
     elif gap_pct > 10:
-        market_note = f"주변 전세 시세보다 {gap_pct}% 높아요. 시세보다 비싼 전세는 깡통전세로 이어지기 쉬워요."
+        market_note = f"주변 전세 시세 대비 {gap_pct}% 높음. 시세 초과 전세는 깡통전세로 이어지기 쉬움"
     elif gap_pct < -15:
-        market_note = f"주변 전세 시세보다 {abs(gap_pct)}% 낮아요. 너무 싼 매물은 권리관계 문제를 숨긴 경우가 있어 등기부를 꼭 보세요."
+        market_note = f"주변 전세 시세 대비 {abs(gap_pct)}% 낮음. 지나치게 싼 매물은 권리관계 문제 은폐 사례 있음 · 등기부 확인 필수"
     else:
-        market_note = "주변 전세 시세와 비슷한 수준이에요."
+        market_note = "주변 전세 시세와 유사한 수준"
 
     safe_max = lines[0]["max10k"]
     if pending:
@@ -186,11 +186,11 @@ def deposit_guide(inp: dict, ltv: dict) -> dict:
     elif deposit is None:
         headline = DEPOSIT_MISSING_LABEL
     elif safe_max is None:
-        headline = "집값을 알면 적정 보증금을 계산할 수 있어요."
+        headline = "적정 보증금 계산에 필요한 값 · 집값"
     elif lines[0]["fits"]:
-        headline = "보증금과 선순위채권 합계가 핏홈 주의선인 집값의 70% 미만이에요."
+        headline = "보증금·선순위채권 합계가 핏홈 주의선(집값의 70%) 미만"
     else:
-        headline = "보증금과 선순위채권 합계가 핏홈 주의선인 집값의 70% 이상이에요."
+        headline = "보증금·선순위채권 합계가 핏홈 주의선(집값의 70%) 이상"
 
     return {
         "deposit10k": deposit,
@@ -225,9 +225,9 @@ def hug_limit(inp: dict, ltv: dict) -> dict:
         basis = f"공시가격 × 140% × 90% − 선순위, 보증금 한도 {money(region_cap)}"
     elif market:
         base = market
-        basis = f"입력한 주택가격 × 90% − 선순위, 보증금 한도 {money(region_cap)}. HUG 인정가격에 따라 달라져요."
+        basis = f"입력한 주택가격 × 90% − 선순위, 보증금 한도 {money(region_cap)}. HUG 인정가격에 따라 변동"
     else:
-        return {"max10k": None, "basis": "주택가격이 없어 계산하지 못했어요", "regionCap10k": region_cap, "base10k": None}
+        return {"max10k": None, "basis": "주택가격 없음 → 계산 불가", "regionCap10k": region_cap, "base10k": None}
     pending = pending_senior_reason(ltv)
     if pending:
         return {"max10k": None, "basis": pending, "regionCap10k": region_cap, "base10k": base}
@@ -249,9 +249,9 @@ def repayment(inp: dict, ltv: dict) -> dict:
     price = ltv["price10k"]
     deposit = ltv["deposit10k"]
     if deposit is None:
-        return {"available": False, "note": "계약 보증금을 입력하면 경매 시 배당을 추정할 수 있어요."}
+        return {"available": False, "note": "경매 배당 추정에 필요한 값 · 계약 보증금"}
     if not price:
-        return {"available": False, "note": "집값이 있어야 경매 시 배당을 추정할 수 있어요."}
+        return {"available": False, "note": "경매 배당 추정에 필요한 값 · 집값"}
 
     auction = inp.get("auction") or {}
     region = region_of(prop.get("address"))
@@ -282,7 +282,7 @@ def repayment(inp: dict, ltv: dict) -> dict:
     tax = (inp.get("landlord") or {}).get("taxArrears")
     if tax == "yes":
         steps.append({"label": "임대인 체납 세금 (당해세 등)", "claim10k": None, "paid10k": None,
-                      "note": "금액을 몰라 계산에서 뺐어요. 내 확정일자보다 먼저 생긴 체납 세금은 내 순서보다 먼저 빠져나가요.",
+                      "note": "금액 미상 → 계산 제외. 내 확정일자보다 먼저 발생한 체납 세금은 내 순서보다 먼저 배당",
                       "isMine": False, "known": False})
 
     pay("선순위 근저당", ltv["mortgage10k"], "등기부 을구 채권최고액 (내 확정일자보다 먼저 설정된 것)")
@@ -310,7 +310,7 @@ def repayment(inp: dict, ltv: dict) -> dict:
         "region": small["label"],
         "basis": [SMALL_TENANT_BASIS, AUCTION_BASIS,
                   "배당 순서: 집행비용 → 최우선변제·최종 3개월 임금 → 당해세 → 확정일자·근저당 설정일 순 (주택임대차보호법 제3조의2·제8조)",
-                  "당해세: 내 확정일자보다 법정기일이 늦은 당해세는 그 몫만큼 내 보증금이 먼저 받아요 (국세기본법 제35조 제7항, 2023.4.1~)"],
+                  "당해세: 내 확정일자보다 법정기일이 늦은 당해세는 그 몫만큼 내 보증금이 먼저 배당 (국세기본법 제35조 제7항, 2023.4.1~)"],
     }
 
 
@@ -405,17 +405,17 @@ def guarantees(inp: dict, ltv: dict, checks_by_id: dict) -> dict:
     if hug["base10k"] is None:
         unknowns.append("주택가격")
     if hug["max10k"] is not None and deposit > hug["max10k"]:
-        blockers.append(f"보증금이 가입선 {money(hug['max10k'])}보다 {money(deposit - hug['max10k'])} 높아요")
+        blockers.append(f"보증금이 가입선 {money(hug['max10k'])} 대비 {money(deposit - hug['max10k'])} 초과")
     if hug["max10k"] is None and deposit is not None and deposit > hug["regionCap10k"]:
-        blockers.append(f"보증금이 지역 한도 {money(hug['regionCap10k'])}를 넘어요")
+        blockers.append(f"보증금이 지역 한도 {money(hug['regionCap10k'])} 초과")
     housing = prop.get("housingType") or "villa"
     if hug["base10k"]:
         senior = (ltv["mortgage10k"] or 0) + (ltv["prior10k"] or 0)
         limit = HUG_SENIOR_LIMIT["multi" if housing == "multi" else "default"]
         if hug["max10k"] is None and (deposit or 0) + senior > hug["base10k"] * HUG_RATIO:
-            blockers.append("확인된 보증금과 근저당만으로 보증 한도를 넘어요")
+            blockers.append("확인된 보증금·근저당만으로 보증 한도 초과")
         if senior > hug["base10k"] * limit:
-            blockers.append(f"선순위채권이 주택가격의 {round(limit * 100)}%를 넘어요")
+            blockers.append(f"선순위채권이 주택가격의 {round(limit * 100)}% 초과")
     for check_id, label in (("trust", "신탁등기"), ("seizure", "압류·가압류"), ("auction", "경매"),
                             ("leaseRegistration", "임차권등기"), ("use", "비주거 용도"), ("violation", "위반건축물")):
         if check_id == "violation" and housing == "apartment":
@@ -436,7 +436,7 @@ def guarantees(inp: dict, ltv: dict, checks_by_id: dict) -> dict:
                      "계약기간 절반 전까지 가입 · 2026.10.30부터 이사 전 사전한도심사"),
          "link": link("khugGuarantee")},
         {"id": "hf", "name": "HF 전세지킴보증", "status": "check", "statusLabel": "HF 대출 이용자만",
-         "summary": "HF 전세자금보증으로 대출받은 경우에만 가입할 수 있어요. 보증료 연 0.04~0.18%.", "link": link("hf")},
+         "summary": "HF 전세자금보증 대출 이용자만 가입 가능. 보증료 연 0.04~0.18%", "link": link("hf")},
         {"id": "sgi", "name": "SGI서울보증 전세금보장신용보험", "status": "check", "statusLabel": "상품 조건 확인",
          "summary": "공시가격 130%를 주택가격으로 인정, 신규 가입은 부채비율 90% 이하. 위반건축물은 불가(아파트 제외).", "link": link("sgi")},
     ]
@@ -473,34 +473,34 @@ def aftercare(inp: dict) -> dict:
 
     items = [
         item("report30", (contract + timedelta(days=30)) if contract else "계약 후 30일 안",
-             "주택 임대차 신고", "보증금 6천만 원 초과 또는 월세 30만 원 초과면 의무예요. 계약서를 첨부하면 확정일자가 자동으로 부여돼요 (미신고 과태료 2만~30만 원).",
+             "주택 임대차 신고", "보증금 6천만 원 초과 또는 월세 30만 원 초과 시 의무. 계약서 첨부 시 확정일자 자동 부여 (미신고 과태료 2만~30만 원)",
              "rtms", "부동산거래신고법 제6조의2", "contract"),
         item("registryBalance", (move_in - timedelta(days=1)) if move_in else "잔금 전날·당일",
              "등기부 다시 열람", "그사이 근저당·압류·소유자 변경이 없는지 확인", "iros", phase="balance"),
-        item("moveIn", move_in or "입주 당일", "전입신고 + 확정일자", "같은 날 받기. 대항력은 다음 날 0시부터 생겨요.",
+        item("moveIn", move_in or "입주 당일", "전입신고 + 확정일자", "같은 날 처리. 대항력은 다음 날 0시부터 발생",
              "gov24", "주택임대차보호법 제3조·제3조의2", "balance"),
         item("registryNext", (move_in + timedelta(days=1)) if move_in else "입주 다음 날",
              "등기부 한 번 더", "전입 당일 새 근저당이 잡히지 않았는지 확인", "iros", phase="balance"),
         item("guarantee", (move_in + timedelta(days=30)) if move_in else "입주 직후",
-             "전세보증금 반환보증 가입", "계약기간 절반이 지나기 전에 가입해야 해요. HUG는 이사 전 사전한도심사도 받아요.", "khugGuarantee"),
+             "전세보증금 반환보증 가입", "계약기간 절반 경과 전 가입 필수. HUG 이사 전 사전한도심사 가능", "khugGuarantee"),
         item("alert", move_in or "입주 직후", "등기 변동 알림 받기",
-             "안심전세앱에서 등기를 열람(1,000원)하면 2년 6개월 동안 근저당·소유권 변동 알림을 무료로 받아요.", "khugApp"),
+             "안심전세앱에서 등기 열람(1,000원) 시 2년 6개월간 근저당·소유권 변동 알림 무료", "khugApp"),
     ]
     if end:
         items += [
             item("renewOpen", add_months(end, -6), "갱신 요구·이사 통지 시작 (만료 6개월 전)",
-                 "계약갱신요구권은 만료 6개월 전부터 2개월 전까지 쓸 수 있어요.", basis="주택임대차보호법 제6조의3"),
+                 "계약갱신요구권 행사 기간 · 만료 6개월 전~2개월 전", basis="주택임대차보호법 제6조의3"),
             item("renewClose", add_months(end, -2), "갱신 요구·통지 마감 (만료 2개월 전)",
-                 "이 날이 지나면 같은 조건으로 묵시적 갱신될 수 있어요.", basis="주택임대차보호법 제6조"),
+                 "이 날 경과 시 같은 조건으로 묵시적 갱신 가능", basis="주택임대차보호법 제6조"),
             item("end", end, "계약 만료 · 보증금 반환",
-                 "반환이 늦어지면 임차권등기명령을 전자소송으로 직접 신청하세요(약 4~5만 원, 임대인에게 청구 가능). 보증 가입자는 보증 이행을 청구해요.",
+                 "반환 지연 시 임차권등기명령 전자소송 직접 신청(약 4~5만 원, 임대인에게 청구 가능). 보증 가입자는 보증 이행 청구",
                  "ecourt", "주택임대차보호법 제3조의3"),
         ]
     else:
         items.append(item("end", "만료일", "계약 만료 · 보증금 반환",
-                          "만료일을 넣으면 갱신 요구 기간(6개월~2개월 전)을 계산해 드려요.", "ecourt"))
+                          "갱신 요구 기간(6개월~2개월 전) 계산에 필요한 값 · 만료일", "ecourt"))
     items.append(item("victim", "보증금을 못 돌려받으면", "전세피해지원센터 상담 · 피해자 결정 신청",
-                      "법률·금융·주거 지원을 받아요. 특별법 피해자 결정은 2025.5.31 이전 최초 계약·보증금 5억 원 이하가 대상이고 2027.5.31까지 신청해요.",
+                      "법률·금융·주거 지원. 특별법 피해자 결정 대상 · 2025.5.31 이전 최초 계약, 보증금 5억 원 이하 / 신청 기한 2027.5.31",
                       "khug", "전세사기피해자법", phase="trouble"))
     dated = sorted((i for i in items if i["date"]), key=lambda i: i["date"])
     undated = [i for i in items if not i["date"]]

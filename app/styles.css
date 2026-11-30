@@ -4552,3 +4552,94 @@ th {
     padding: 0 10px;
   }
 }
+
+/* ============================================================
+   ERP 레이어 — 업무 시스템형 밀도·구획·상태 표시
+   기존 규칙 위에 덮어쓴다. 되돌리려면 이 블록만 지우면 된다.
+   ============================================================ */
+:root {
+  --bg: #f3f5f8;
+  --ink: #17212b;
+  --muted: #5b6776;
+  --line: #d5dce4;
+  --line-soft: #e6eaef;
+  --naver: #0f766e;
+  --naver-strong: #0b5c56;
+  --naver-soft: #e3f1ef;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --erp-head: #eef1f5;
+  --erp-radius: 4px;
+}
+
+/* 숫자는 자릿수 정렬 */
+.metric strong, .property-metric strong, .match-highlight strong, .card-main strong,
+.property-compare-table td, .score-value, [class*="score"] strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 사이드바: 회색 캔버스 + 흰 입력 블록 */
+.mv-sidebar { background: var(--bg); border-right: 1px solid var(--line); }
+
+/* 섹션 제목: 왼쪽 강조선 + 하단 구분선 */
+.section-title {
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 0 0 8px 10px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--naver);
+}
+
+/* 결과 목록: 표 행처럼 */
+.result-card { border-radius: var(--erp-radius); box-shadow: none; }
+.result-card.is-selected {
+  border-color: var(--line);
+  border-left: 4px solid var(--naver);
+  background: #f4faf9;
+  box-shadow: none;
+}
+
+/* 상세 패널 카드: 머리띠가 있는 업무 패널 */
+.property-grid { gap: 8px; padding: 8px; background: var(--bg); }
+.property-card { gap: 10px; padding: 0 12px 12px; border-radius: var(--erp-radius); box-shadow: none; }
+.property-card-title {
+  margin: 0 -12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--erp-head);
+  border-radius: var(--erp-radius) var(--erp-radius) 0 0;
+}
+.property-card-title strong, .property-card-title h3, .property-card-title h4 {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+/* KPI 타일 */
+.metric, .property-metric {
+  padding: 8px 10px;
+  border-radius: var(--erp-radius);
+  background: #fff;
+}
+.metric span, .property-metric span { font-size: 11px; letter-spacing: 0.02em; }
+.metric strong, .property-metric strong { font-size: 18px; font-weight: 700; }
+
+/* 탭: 선택 탭은 굵은 밑줄 */
+.subpanel-tab.is-active { color: var(--naver-strong); font-weight: 700; }
+
+/* 버튼·입력 모서리 통일 */
+.primary-button, .match-button, .card-button, .segmented span,
+.property-close-button, input[type="text"], input[type="search"], textarea, select {
+  border-radius: var(--erp-radius);
+}
+.primary-button, .match-button { box-shadow: none; }
+
+/* 비교 표 */
+.property-compare-table th { background: var(--erp-head); font-size: 12px; font-weight: 700; text-align: left; }
+.property-compare-table td, .property-compare-table th { padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
+
+/* 랜딩: 홍보형 대형 타이포 축소 */
+.home-hero h1 { font-size: clamp(28px, 3.4vw, 40px); letter-spacing: -0.01em; }
+.home-category-card { border-radius: var(--erp-radius); font-weight: 600; }
+.home-feature-grid article { border-radius: var(--erp-radius); }
+.home-fixed-cta button { border-radius: var(--erp-radius); }
+.property-card:not(:has(> .property-card-title:first-child)) { padding-top: 12px; }

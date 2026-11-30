@@ -224,11 +224,11 @@ def public_cctv_response(raw: dict[str, list[str]]) -> dict[str, Any]:
         lat = float(_single_value(raw, "lat"))
         lng = float(_single_value(raw, "lng"))
     except (TypeError, ValueError):
-        return {"ok": False, "error": "아파트 좌표가 필요합니다.", "integrations": public_cctv_status()}
+        return {"ok": False, "error": "아파트 좌표 필요", "integrations": public_cctv_status()}
 
     district = _single_value(raw, "district")
     if not district:
-        return {"ok": False, "error": "구 이름이 필요합니다.", "integrations": public_cctv_status()}
+        return {"ok": False, "error": "구 이름 필요", "integrations": public_cctv_status()}
 
     try:
         radius = int(float(_single_value(raw, "radius", str(DEFAULT_RADIUS_METERS))))
