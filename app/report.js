@@ -453,14 +453,14 @@
   function renderResults(v) {
     const c = v.counts;
     const cell = (result, label, n) =>
-      `<button type="button" class="fh-count is-${result}" data-action="tab" data-tab="${result === "unknown" ? "intake" : "detail"}">
+      `<button type="button" class="fh-count is-${result}" data-action="tab" data-tab="detail">
         <span>${label}</span><strong>${n}</strong><small>${areaBreakdown(v.checks, result) || "없음"}</small>
       </button>`;
     return `
       <section class="fh-card">
         <div class="fh-card-head"><h3>주요 판정 결과</h3><span class="fh-sub-inline">기준 대비 ${v.checks.length}개 항목</span></div>
         <div class="fh-counts">
-          ${cell("pass", "통과", c.pass)}${cell("caution", "주의", c.caution)}${cell("danger", "위험", c.danger)}${cell("unknown", "미확인", c.unknown)}
+          ${cell("pass", "통과", c.pass)}${cell("caution", "주의", c.caution)}${cell("danger", "위험", c.danger)}
         </div>
       </section>`;
   }

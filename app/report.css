@@ -266,7 +266,7 @@
 .fh-headroom.is-danger { background: var(--fh-danger-soft); }
 
 /* 주요 판정 결과 */
-.fh-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.fh-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .fh-count {
   display: grid;
   gap: 2px;
@@ -287,7 +287,6 @@
 .fh-count.is-pass strong { color: var(--fh-safe); }
 .fh-count.is-caution strong { color: var(--fh-caution); }
 .fh-count.is-danger strong { color: var(--fh-danger); }
-.fh-count.is-unknown strong { color: var(--fh-unknown); }
 
 /* 탭 */
 .fh-tabcard { padding: 0; scroll-margin-top: 8px; }
@@ -583,7 +582,7 @@
 
 @media (max-width: 760px) {
   .fh-summary, .fh-feedback { grid-template-columns: 1fr; }
-  .fh-numbers, .fh-counts { grid-template-columns: repeat(2, 1fr); }
+  .fh-numbers { grid-template-columns: repeat(2, 1fr); }
   .fh-form-grid, .fh-stages { grid-template-columns: 1fr; }
   .fh-report-body { padding: 12px; }
   .fh-check-table td.fh-std, .fh-check-table th:nth-child(2) { display: none; }
@@ -627,7 +626,6 @@
 .fh-count.is-pass { border-top-color: var(--fh-safe); }
 .fh-count.is-caution { border-top-color: var(--fh-caution); }
 .fh-count.is-danger { border-top-color: var(--fh-danger); }
-.fh-count.is-unknown { border-top-color: var(--fh-unknown); }
 .fh-count strong { font-size: 26px; font-weight: 700; }
 
 /* 수치 */
