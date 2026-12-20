@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import request_guard
+
 from apartment_adapters import apartment_credential_status, load_apartment_dataset
 from property_model import build_property_detail, build_property_preview, property_agent_answer
 from real_estate_price_adapters import price_credential_status
@@ -21,7 +23,7 @@ def find_apartment(raw: dict[str, list[str]]) -> dict:
     query = (single_value(raw, "q") or single_value(raw, "name") or property_id).lower()
     apartments, _, _, _ = load_apartments()
     if not query:
-        raise ValueError("id 또는 q 파라미터 필요")
+        raise request_guard.PublicError("id 또는 q 파라미터 필요")
 
     for item in apartments:
         if str(item.get("id", "")).lower() == query:
@@ -37,7 +39,7 @@ def find_apartment(raw: dict[str, list[str]]) -> dict:
     if matches:
         return sorted(matches, key=lambda item: item.get("households", 0), reverse=True)[0]
 
-    raise ValueError(f"단지 정보 없음: {query}")
+    raise request_guard.PublicError(f"단지 정보 없음: {query}")
 
 
 def comparison_candidates(limit: int = 80) -> list[dict]:

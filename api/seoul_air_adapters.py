@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import Future
 from typing import Any
 
+import request_guard
 from env_loader import load_dotenv
 
 
@@ -21,8 +24,14 @@ API_KEY_ENVS = (
     "MOVEVALUE_SEOUL_OPEN_API_KEY",
 )
 CACHE_SECONDS = 60 * 30
+FAILURE_CACHE_SECONDS = 60 * 5
+FETCH_SECONDS = 7
+MAX_RESPONSE_BYTES = 1024 * 1024
 
 _CACHE: tuple[float, dict[str, Any]] | None = None
+_FETCH_LOCK = threading.Lock()
+_REFRESHING = False
+_FAILED_AT = 0.0
 
 load_dotenv()
 
@@ -150,16 +159,59 @@ def _normalize_row(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fetch_rows(api_key: str) -> list[dict[str, Any]]:
-    global _CACHE
-    now = time.time()
-    if _CACHE and now - _CACHE[0] < CACHE_SECONDS:
-        return list(_CACHE[1].get("rows", []))
+    """갱신은 한 번만 진행한다. 요청 스레드는 최초 한 개만 최대 7초 기다린다."""
+    global _REFRESHING
+    with _FETCH_LOCK:
+        now = time.time()
+        if _CACHE and now - _CACHE[0] < CACHE_SECONDS:
+            return list(_CACHE[1].get("rows", []))
+        if now - _FAILED_AT < FAILURE_CACHE_SECONDS:
+            raise request_guard.PublicError("서울시 대기환경 API 최근 실패 · 잠시 후 재시도")
+        if _REFRESHING:
+            raise request_guard.PublicError("서울시 대기환경 갱신 중 · 잠시 후 재시도")
+        result = Future()
+        _REFRESHING = True
+        try:
+            threading.Thread(target=_refresh, args=(api_key, result), daemon=True).start()
+        except Exception:
+            _REFRESHING = False
+            raise
+    return result.result(timeout=FETCH_SECONDS)
 
+
+def _refresh(api_key, result):
+    global _CACHE, _FAILED_AT, _REFRESHING
+    try:
+        rows = _request_rows(api_key)
+    except Exception as exc:
+        with _FETCH_LOCK:
+            _FAILED_AT = time.time()
+            _REFRESHING = False
+        result.set_exception(exc)
+    else:
+        with _FETCH_LOCK:
+            _CACHE = (time.time(), {"rows": rows})
+            _REFRESHING = False
+        result.set_result(rows)
+
+
+def _request_rows(api_key: str) -> list[dict[str, Any]]:
     url = API_URL.format(key=urllib.parse.quote(api_key, safe=""))
     request = urllib.request.Request(url, headers={"User-Agent": "MoveValue/0.1"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(request, timeout=7) as response:
-        payload = json.loads(response.read().decode("utf-8"))
+    deadline = time.monotonic() + FETCH_SECONDS
+    with opener.open(request, timeout=FETCH_SECONDS) as response:
+        data = bytearray()
+        while True:
+            chunk = response.read1(65536)
+            if time.monotonic() > deadline:
+                raise TimeoutError()
+            if not chunk:
+                break
+            if len(data) + len(chunk) > MAX_RESPONSE_BYTES:
+                raise ValueError("oversized response")
+            data.extend(chunk)
+        payload = json.loads(data.decode("utf-8"))
 
     service = payload.get(API_NAME) or payload.get("ListAirQualityByDistrictService") or {}
     result = service.get("RESULT") or {}
@@ -169,10 +221,7 @@ def _fetch_rows(api_key: str) -> list[dict[str, Any]]:
         raise RuntimeError(f"{code}: {message}")
 
     rows = service.get("row") or []
-    if not isinstance(rows, list):
-        rows = []
-    _CACHE = (now, {"rows": rows})
-    return rows
+    return rows if isinstance(rows, list) else []
 
 
 def seoul_air_response(raw: dict[str, list[str]]) -> dict[str, Any]:
@@ -221,6 +270,6 @@ def seoul_air_response(raw: dict[str, list[str]]) -> dict[str, Any]:
             "district": district,
             "source": "Seoul Open API",
             "air": None,
-            "error": str(exc),
+            "error": request_guard.upstream_error(exc),
             "integrations": seoul_air_status(),
         }

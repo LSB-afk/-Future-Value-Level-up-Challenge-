@@ -59,6 +59,11 @@ def _db():
     try:
         conn.execute("""CREATE TABLE IF NOT EXISTS identity_receipts (
             key TEXT PRIMARY KEY, scope TEXT NOT NULL, verified_at TEXT NOT NULL, expires REAL NOT NULL)""")
+        try:
+            with conn:  # 만료된 인증 기록은 새 인증이 없어도 저장소를 열 때마다 지운다
+                conn.execute("DELETE FROM identity_receipts WHERE expires <= ?", (time.time(),))
+        except sqlite3.Error:
+            pass  # 지금 못 지워도 조회는 만료 조건으로 걸러진다. 다음에 열 때 다시 지운다
         yield conn
     finally:
         conn.close()
@@ -84,7 +89,6 @@ def _stored(key):
 def _save(key, entry):
     try:
         with _db() as conn, conn:
-            conn.execute("DELETE FROM identity_receipts WHERE expires <= ?", (time.time(),))
             conn.execute("INSERT OR REPLACE INTO identity_receipts VALUES (?,?,?,?)",
                          (key.hex(), entry.scope, entry.verified_at, entry.expires))
     except (sqlite3.Error, OSError):

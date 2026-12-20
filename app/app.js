@@ -2185,7 +2185,7 @@ function drawRouteLine(bounds) {
     weight: 2,
     fillColor: "#14B8A6",
     fillOpacity: 1
-  }).bindTooltip(route.origin.label || "출발지", { direction: "top" }).addTo(state.map.routeLayer);
+  }).bindTooltip(escapeHtml(route.origin.label || "출발지"), { direction: "top" }).addTo(state.map.routeLayer);
 
   L.marker(allLatLngs[allLatLngs.length - 1], {
     title: route.destination.label || "도착지",
@@ -2203,7 +2203,7 @@ function drawRouteLine(bounds) {
       iconAnchor: [16, 38],
       popupAnchor: [0, -34]
     })
-  }).bindTooltip(route.destination.label || "도착지", { direction: "top" }).addTo(state.map.routeLayer);
+  }).bindTooltip(escapeHtml(route.destination.label || "도착지"), { direction: "top" }).addTo(state.map.routeLayer);
 
   allLatLngs.forEach((point) => bounds.push(point));
   if (state.route.focusMap && state.map.instance) {
@@ -3981,7 +3981,7 @@ function renderFallbackMap() {
     marker.style.setProperty("--size", `${18 + item.total / 5}px`);
     marker.style.setProperty("--marker", markerColor(item.total));
     marker.setAttribute("aria-label", item.name);
-    marker.innerHTML = `<span>${item.name}</span>`;
+    marker.innerHTML = `<span>${escapeHtml(item.name)}</span>`;
     marker.addEventListener("click", () => selectApartmentMatch(item.id, { source: "map", openDetailPanel: true }));
     nodes.mapCanvas.append(marker);
   });
@@ -4921,7 +4921,8 @@ function agentHistoryForLlm() {
       role: message.role === "user" ? "user" : "assistant",
       content: message.role === "user" ? message.text : message.answer?.answer || message.text || ""
     }))
-    .filter((message) => message.content);
+    .filter((message) => message.content)
+    .slice(-12); // 서버가 받는 이력 길이(최근 12개)에 맞춘다. 호출마다 과금되므로 오래된 대화는 보내지 않는다.
 }
 
 // 이 단지 리포트(report.js·doc-report.js)가 저장한 서류 근거 번호를 Agent 도구 맥락으로 보낸다.
@@ -4967,8 +4968,11 @@ async function sendAgentMessageViaLlm(target) {
   const payload = await response.json().catch(() => ({}));
 
   if (!response.ok || !payload.ok) {
-    state.agent.llmMode = false;
-    state.agent.llmReason = payload.error || `LLM 응답 실패 (${response.status})`;
+    // 요청 수 제한(429)·입력 오류(400)는 이번 질문만 기본 답변으로 돌린다. AI 연결이 안 될 때만 이후 질문도 기본 답변으로 바꾼다.
+    if (response.status !== 429 && response.status !== 400) {
+      state.agent.llmMode = false;
+      state.agent.llmReason = payload.error || `LLM 응답 실패 (${response.status})`;
+    }
     await sendAgentMessageViaRules(target, state.agent.messages.at(-1)?.text || "");
     return;
   }
@@ -7111,5 +7115,5 @@ async function init() {
 
 init().catch((error) => {
   nodes.cards.innerHTML = `<div class="empty-state">데이터 조회 실패</div>`;
-  nodes.detailContent.innerHTML = `<div class="callout"><p>데이터를 불러오지 못했습니다: ${error.message}</p></div>`;
+  nodes.detailContent.innerHTML = `<div class="callout"><p>데이터를 불러오지 못했습니다: ${escapeHtml(error.message)}</p></div>`;
 });

@@ -21,6 +21,7 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from typing import Any
 
+import request_guard
 from env_loader import load_dotenv
 
 
@@ -35,6 +36,7 @@ TRADE_KEY_ENVS = ("MOLIT_APT_TRADE_KEY", "MOLIT_SERVICE_KEY", "MOLIT_API_KEY", "
 RENT_KEY_ENVS = ("MOLIT_APT_RENT_KEY", "MOLIT_SERVICE_KEY", "MOLIT_API_KEY", "PUBLIC_DATA_API_KEY")
 PUBLIC_PRICE_KEY_ENVS = ("PUBLIC_PRICE_API_KEY", "OFFICIAL_PRICE_API_KEY", "MOLIT_PUBLIC_PRICE_KEY", "NSDI_API_KEY")
 KAKAO_KEY_ENVS = ("KAKAO_REST_API_KEY", "MOVEVALUE_KAKAO_REST_API_KEY")
+ADDRESS_BUDGET_SPENT = "오늘 주소 조회 한도 소진"
 MOLIT_REQUEST_TIMEOUT_SECONDS = max(3, int(os.getenv("MOLIT_REQUEST_TIMEOUT_SECONDS", "6") or 6))
 MOLIT_FETCH_WORKERS = max(1, min(8, int(os.getenv("MOLIT_FETCH_WORKERS", "6") or 6)))
 
@@ -416,13 +418,15 @@ def _fetch_month_pages(endpoint: str, service_key: str, lawd_code: str, deal_ym:
     items: list[dict[str, Any]] = []
     total = 0
     for page in range(1, MOLIT_MAX_PAGES + 1):
+        if request_guard.within_daily_budget("molit", request_guard.MOLIT_DAILY_CALLS):
+            return items, "오늘 실거래 조회 한도 소진", page > 1
         params = {"serviceKey": service_key, "LAWD_CD": lawd_code, "DEAL_YMD": deal_ym,
                   "pageNo": str(page), "numOfRows": str(MOLIT_PAGE_SIZE)}
         try:
             root = request_xml(endpoint, params)
             error = response_error(root)
         except Exception as exc:  # noqa: BLE001 - live adapter must not break prototype.
-            error = str(exc)
+            error = request_guard.upstream_error(exc)
         if error:
             return (items, error, True) if page > 1 else ([], error, False)
         page_items = root.findall(".//item")
@@ -623,6 +627,9 @@ def pnu_from_address(address: str) -> tuple[str, str]:
         return "", "Kakao REST key is required to convert an address to PNU."
     if not address:
         return "", "Apartment address is empty."
+    # 주소 검색과 같은 Kakao 주소 API라 같은 하루 상한으로 센다.
+    if request_guard.within_daily_budget("kakao_search", request_guard.KAKAO_SEARCH_DAILY_CALLS):
+        return "", ADDRESS_BUDGET_SPENT
 
     try:
         payload = request_json(
@@ -631,7 +638,7 @@ def pnu_from_address(address: str) -> tuple[str, str]:
             {"Authorization": f"KakaoAK {kakao_key}"},
         )
     except Exception as exc:  # noqa: BLE001 - live adapter must not break prototype.
-        return "", f"Kakao address lookup failed: {exc}"
+        return "", f"Kakao address lookup failed: {request_guard.upstream_error(exc)}"
 
     documents = payload.get("documents") or []
     if not documents:
@@ -696,6 +703,8 @@ def fetch_public_price(apartment: dict[str, Any]) -> tuple[dict[str, Any] | None
     current_year = datetime.now().year
     last_error = ""
     for year in (current_year, current_year - 1, current_year - 2):
+        if request_guard.within_daily_budget("public_price", request_guard.PUBLIC_PRICE_DAILY_CALLS):
+            return None, "오늘 공시가격 조회 한도 소진"
         params = {
             "key": api_key,
             "pnu": pnu,
@@ -707,7 +716,7 @@ def fetch_public_price(apartment: dict[str, Any]) -> tuple[dict[str, Any] | None
         try:
             payload = request_json(PUBLIC_PRICE_ENDPOINT, params)
         except Exception as exc:  # noqa: BLE001 - live adapter must not break prototype.
-            last_error = str(exc)
+            last_error = request_guard.upstream_error(exc)
             continue
 
         result = payload.get("apartHousingPrices") or {}

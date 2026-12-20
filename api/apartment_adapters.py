@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import math
 import os
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import URLError
 import urllib.request
 
+import request_guard
 from env_loader import load_dotenv
 from property_model import build_property_preview
 
@@ -28,7 +31,9 @@ SOURCE_META = {
     "endpoint": "http://openapi.seoul.go.kr:8088/{KEY}/json/OpenAptInfo/{START_INDEX}/{END_INDEX}/",
 }
 
-_CACHE: dict[str, dict] = {}
+_CACHE: dict = {}  # API 키별 실시간 데이터, 스냅샷, 다음 재시도 시각(retry_at)
+_LIVE_LOCK = threading.Lock()
+LIVE_RETRY_SECONDS = 300
 
 load_dotenv()
 
@@ -228,18 +233,37 @@ def apply_coordinate_fixes(dataset: dict) -> dict:
     return {**dataset, "apartments": apartments, "meta": meta}
 
 
+def _snapshot_dataset() -> dict:
+    """좌표 보정까지 끝낸 스냅샷. 파일이 바뀌기 전까지는 1.7MB JSON을 요청마다 다시 읽지 않는다."""
+    signature = tuple(path.stat().st_mtime_ns if path.exists() else 0 for path in (SNAPSHOT_PATH, AREAS_PATH, FIXES_PATH))
+    cached = _CACHE.get("snapshot")
+    if not cached or cached["signature"] != signature:
+        cached = _CACHE["snapshot"] = {"signature": signature, "dataset": apply_coordinate_fixes(load_snapshot())}
+    return cached["dataset"]
+
+
 def load_apartment_dataset() -> tuple[dict, str, str]:
     key = seoul_open_api_key()
-    if key:
-        cache_key = f"live:{key[:4]}"
-        if cache_key not in _CACHE:
-            try:
-                _CACHE[cache_key] = apply_coordinate_fixes(fetch_live_dataset(key))
-            except RuntimeError as exc:
-                _CACHE["last_error"] = {"error": str(exc)}
-                return apply_coordinate_fixes(load_snapshot()), "snapshot_fallback", str(exc)
+    if not key:
+        return _snapshot_dataset(), "snapshot", ""
+    cache_key = f"live:{key[:4]}"
+    if cache_key in _CACHE:
         return _CACHE[cache_key], "live_api", ""
-    return apply_coordinate_fixes(load_snapshot()), "snapshot", ""
+    # 전체 수집은 한 번에 하나만 돈다. 그동안 온 요청과, 실패 후 LIVE_RETRY_SECONDS 동안의 요청은 스냅샷으로 답한다.
+    if time.monotonic() >= _CACHE.get("retry_at", 0.0) and _LIVE_LOCK.acquire(blocking=False):
+        try:
+            if cache_key not in _CACHE:
+                _CACHE[cache_key] = apply_coordinate_fixes(fetch_live_dataset(key))
+            return _CACHE[cache_key], "live_api", ""
+        except Exception as exc:  # noqa: BLE001 - 외부 API가 어떻게 실패하든 스냅샷으로 서비스를 잇는다.
+            _CACHE["retry_at"] = time.monotonic() + LIVE_RETRY_SECONDS
+            request_guard.log_failure(None, exc, "seoul_apartment_api_error")
+        finally:
+            _LIVE_LOCK.release()
+    # 오류 원문에는 외부 API 주소(인증키 포함)가 섞일 수 있어 접속자에게는 고정 문구만 준다.
+    failed = time.monotonic() < _CACHE.get("retry_at", 0.0)
+    reason = "서울 공동주택 API 응답 없음" if failed else "서울 공동주택 실시간 데이터 수집 중"
+    return _snapshot_dataset(), "snapshot_fallback", f"{reason} · 스냅샷 데이터 사용"
 
 
 def parse_bounds(value: str) -> tuple[float, float, float, float] | None:

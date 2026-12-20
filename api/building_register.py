@@ -3,8 +3,9 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
+import request_guard
 from document_requests import DocumentRequestError
-from real_estate_price_adapters import KAKAO_KEY_ENVS, env_key, pnu_from_address, request_xml
+from real_estate_price_adapters import ADDRESS_BUDGET_SPENT, KAKAO_KEY_ENVS, env_key, pnu_from_address, request_xml
 from registry_lookup import _address_key, _units
 
 ENDPOINT = "https://apis.data.go.kr/1613000/BldRgstHubService/getBrTitleInfo"
@@ -35,11 +36,15 @@ def lookup_building(address):
     if not status["available"]:
         raise DocumentRequestError(503, status["reason"])
     # A building-title query only needs the base address. Unit and floor are not sent to geocoding.
-    pnu, _ = pnu_from_address(match.group(1))
+    pnu, error = pnu_from_address(match.group(1))
+    if error == ADDRESS_BUDGET_SPENT:
+        raise DocumentRequestError(503, f"{error} · 보유 건축물대장 PDF 대조 가능")
     if not re.fullmatch(r"\d{10}[12]\d{8}", pnu):
         raise DocumentRequestError(422, "정확한 지번 조회 실패 · 점검 대상 도로명주소 또는 지번 확인 필요")
     lot = {"sigunguCd": pnu[:5], "bjdongCd": pnu[5:10], "platGbCd": "1" if pnu[10] == "2" else "0",
            "bun": pnu[11:15], "ji": pnu[15:]}
+    if request_guard.within_daily_budget("building", request_guard.BUILDING_DAILY_CALLS):
+        raise DocumentRequestError(503, "오늘 건축물대장 조회 한도 소진 · 보유 건축물대장 PDF 대조 가능")
     try:
         root = request_xml(ENDPOINT, {**lot, "serviceKey": env_key(*KEY_NAMES), "numOfRows": "200", "pageNo": "1"})
         code = (root.findtext(".//header/resultCode") or "").strip()

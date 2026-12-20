@@ -5,23 +5,30 @@ from __future__ import annotations
 import json
 import math
 import os
+import threading
 import time
 import urllib.parse
 import urllib.request
 from typing import Any
 
+import request_guard
 from env_loader import load_dotenv
+from real_estate_price_adapters import SEOUL_LAWD_CODES
 
 
-API_URL = "http://apis.data.go.kr/1741000/cctv_info/info"
+API_URL = "https://apis.data.go.kr/1741000/cctv_info/info"  # 인증키가 평문으로 나가지 않게 HTTPS로 부른다
 API_KEY_ENVS = ("PUBLIC_CCTV_API_KEY", "CCTV_API_KEY", "MOVEVALUE_CCTV_API_KEY")
 DEFAULT_RADIUS_METERS = 1000
 MAX_RADIUS_METERS = 20000
 PAGE_SIZE = 100
 MAX_PAGES_PER_DISTRICT = 80
 CACHE_SECONDS = 60 * 60 * 12
+FAILURE_CACHE_SECONDS = 60 * 5
 
 _CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+# 구 하나를 받는 데 외부 호출이 수십~수백 번 든다. 같은 구는 한 번에 하나만 받고, 실패도 잠깐 기억한다.
+_FETCH_LOCKS = {name: threading.Lock() for name in SEOUL_LAWD_CODES}
+_FAILED_AT: dict[str, float] = {}
 
 load_dotenv()
 
@@ -218,6 +225,19 @@ def _district_rows(api_key: str, district: str) -> list[dict[str, Any]]:
     return rows
 
 
+def _district_rows_once(api_key: str, district: str) -> list[dict[str, Any]]:
+    """동시에 온 요청이 같은 구를 각자 다시 받지 않게 하고, 장애 중에는 요청마다 다시 부르지 않는다."""
+    district = _clean_district(district)
+    with _FETCH_LOCKS[district]:
+        if time.time() - _FAILED_AT.get(district, 0) < FAILURE_CACHE_SECONDS:
+            raise RuntimeError("CCTV API 최근 실패")
+        try:
+            return _district_rows(api_key, district)
+        except Exception:
+            _FAILED_AT[district] = time.time()
+            raise
+
+
 def public_cctv_response(raw: dict[str, list[str]]) -> dict[str, Any]:
     api_key = _env_key()
     try:
@@ -225,10 +245,15 @@ def public_cctv_response(raw: dict[str, list[str]]) -> dict[str, Any]:
         lng = float(_single_value(raw, "lng"))
     except (TypeError, ValueError):
         return {"ok": False, "error": "아파트 좌표 필요", "integrations": public_cctv_status()}
+    if not (33 <= lat <= 39 and 124 <= lng <= 132):  # NaN·무한대도 여기서 걸린다
+        return {"ok": False, "error": "아파트 좌표 필요", "integrations": public_cctv_status()}
 
     district = _single_value(raw, "district")
     if not district:
         return {"ok": False, "error": "구 이름 필요", "integrations": public_cctv_status()}
+    # 구 이름은 외부 API 검색어와 캐시 키가 된다. 서울 25개 구만 받는다.
+    if _clean_district(district) not in SEOUL_LAWD_CODES:
+        return {"ok": False, "error": "서울 자치구 이름 필요", "integrations": public_cctv_status()}
 
     try:
         radius = int(float(_single_value(raw, "radius", str(DEFAULT_RADIUS_METERS))))
@@ -247,7 +272,7 @@ def public_cctv_response(raw: dict[str, list[str]]) -> dict[str, Any]:
         }
 
     try:
-        rows = _district_rows(api_key, district)
+        rows = _district_rows_once(api_key, district)
         deduped: dict[str, dict[str, Any]] = {}
         for row in rows:
             item = _normalize_cctv(row, lat, lng)
@@ -284,6 +309,8 @@ def public_cctv_response(raw: dict[str, list[str]]) -> dict[str, Any]:
             "integrations": public_cctv_status(),
         }
     except Exception as exc:  # noqa: BLE001 - keep the UI usable with fallback data.
+        # 오류 문구에는 외부 API 응답 본문이 섞일 수 있다. 접속자에게는 고정 문구만 주고 종류와 위치는 서버 기록에 남긴다.
+        request_guard.log_failure(None, exc, "cctv_error")
         return {
             "ok": True,
             "mode": "error",
@@ -291,6 +318,6 @@ def public_cctv_response(raw: dict[str, list[str]]) -> dict[str, Any]:
             "radiusMeters": radius,
             "source": "Public Data Portal CCTV API",
             "category": None,
-            "error": str(exc),
+            "error": "CCTV 데이터 조회 실패",
             "integrations": public_cctv_status(),
         }

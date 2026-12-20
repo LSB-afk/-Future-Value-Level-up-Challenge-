@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
-from document_requests import DocumentRequestError, _pdf_lines, private_db_file
+from document_requests import DocumentRequestError, _pdf_lines, private_db_file, redact_lines
 
 MAX_PDF = 4 * 1024 * 1024
 _PROVIDER = "하이픈 · 인터넷등기소"
@@ -376,6 +376,19 @@ def _summary_rights(lines, compact, summary):
 
 def _parse_pdf(address, pdf, selected=None):
     lines = _text_lines(pdf)
+    result = _parse_lines(address, pdf, selected, lines)
+    # 근거로 선택되지 않은 줄에 이어진 번호도 저장 전에 가린다.
+    masked = redact_lines([row["text"] for row in lines])
+    changes = {(row["page"], row["line"]): (row["text"], text)
+               for row, text in zip(lines, masked) if row["text"] != text}
+    for row in result["evidence"] + result["rightsEvidence"]:
+        key = (row["page"], row["line"])
+        if key in changes and row["text"] == changes[key][0]:
+            row["text"] = changes[key][1]
+    return result
+
+
+def _parse_lines(address, pdf, selected, lines):
     result = {
         "address": address,
         "propertyId": None,

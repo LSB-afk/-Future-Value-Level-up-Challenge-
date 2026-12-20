@@ -10,11 +10,13 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+import request_guard
 from env_loader import load_dotenv
 
 
 load_dotenv()
 
+MAX_CACHE_ENTRIES = 1000
 KAKAO_KEYWORD_ENDPOINT = "https://dapi.kakao.com/v2/local/search/keyword.json"
 KAKAO_KEY_ENVS = ("KAKAO_REST_API_KEY", "MOVEVALUE_KAKAO_REST_API_KEY")
 DEFAULT_RADIUS_METERS = 1000
@@ -85,6 +87,8 @@ def _request(params: dict[str, Any], api_key: str) -> dict[str, Any]:
         f"{KAKAO_KEYWORD_ENDPOINT}?{query}",
         headers={"Authorization": f"KakaoAK {api_key}", "User-Agent": "MoveValue/0.1"},
     )
+    if request_guard.within_daily_budget("kakao", request_guard.KAKAO_DAILY_CALLS):
+        raise request_guard.PublicError("일일 조회 한도 도달")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=5) as response:
         return json.loads(response.read().decode("utf-8"))
@@ -146,7 +150,7 @@ def _category_places(category: str, lat: float, lng: float, radius: int, api_key
         try:
             places.extend(_search_keyword(keyword, category, lat, lng, radius, api_key))
         except Exception as exc:  # noqa: BLE001 - keep other safety categories usable.
-            errors.append(f"{keyword}: {exc}")
+            errors.append(f"{keyword}: {request_guard.upstream_error(exc)}")
 
     deduped: dict[str, dict[str, Any]] = {}
     for place in places:
@@ -189,6 +193,8 @@ def _coords_from_query(raw: dict[str, list[str]]) -> tuple[float, float, str]:
 
     lat = float(_single_value(raw, "lat"))
     lng = float(_single_value(raw, "lng"))
+    if not (33 <= lat <= 39 and 124 <= lng <= 132):  # NaN·무한대도 여기서 걸린다
+        raise request_guard.PublicError("좌표 범위 밖")
     return lat, lng, apartment_id
 
 
@@ -233,6 +239,8 @@ def kakao_safety_response(raw: dict[str, list[str]]) -> dict[str, Any]:
         **_failure_summary(categories),
     }
     # 실패가 섞인 결과는 짧게만 캐시한다. 일시 장애가 6시간 동안 "시설 0개"로 굳지 않게.
+    if len(_CACHE) >= MAX_CACHE_ENTRIES:
+        _CACHE.clear()  # 좌표를 바꿔 가며 부르는 요청으로 캐시가 끝없이 커지지 않게 한다
     _CACHE[cache_key] = (now, result, CACHE_SECONDS if result["status"] == "ok" else FAILURE_CACHE_SECONDS)
     return result
 

@@ -19,7 +19,9 @@ class DocumentVerdictTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         # 이 PC에 본인인증 기관 설정이 있어도 기본은 '연결되지 않은 개발 환경'으로 점검한다.
-        self.enterContext(patch.dict(os.environ, {"FITHOME_DOCUMENT_STORE": directory, "FITHOME_PORTONE_API_SECRET": ""}))
+        # 유료 조회·본인인증의 로컬 점검 접근은 운영자가 켜야 열린다(기본은 닫힘, test_security_hardening에서 확인).
+        self.enterContext(patch.dict(os.environ, {"FITHOME_DOCUMENT_STORE": directory, "FITHOME_PORTONE_API_SECRET": "",
+                                                  "FITHOME_LOCAL_PROVIDER_ACCESS": "1"}))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.quiet = True
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)

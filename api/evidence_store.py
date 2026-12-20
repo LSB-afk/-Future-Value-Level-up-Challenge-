@@ -28,9 +28,15 @@ RIGHT_KEYS = ("trust", "seizure", "auction", "leaseRegistration")
 def _db():
     conn = sqlite3.connect(private_db_file("evidence.sqlite3"), timeout=5)
     try:
+        conn.execute("PRAGMA secure_delete=ON")  # 지운 근거가 DB 파일의 빈 공간에 남지 않게 0으로 덮는다
         conn.execute("""CREATE TABLE IF NOT EXISTS evidence (
             key TEXT PRIMARY KEY, kind TEXT NOT NULL, address TEXT NOT NULL,
             document TEXT NOT NULL, detail TEXT NOT NULL, expires INTEGER NOT NULL)""")
+        try:
+            with conn:  # 만료된 근거는 새 발급이 없어도 저장소를 열 때마다 지운다(서류 요청 저장소와 같은 방식)
+                conn.execute("DELETE FROM evidence WHERE expires <= ?", (int(time.time()),))
+        except sqlite3.Error:
+            pass  # 지금 못 지워도 조회는 만료 조건으로 걸러진다. 다음에 열 때 다시 지운다
         yield conn
     finally:
         conn.close()
@@ -53,7 +59,6 @@ def issue_registry(result, document_hash):
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     with _db() as conn, conn:
-        conn.execute("DELETE FROM evidence WHERE expires <= ?", (now,))
         conn.execute("DELETE FROM evidence WHERE key IN (SELECT key FROM evidence ORDER BY expires DESC LIMIT -1 OFFSET ?)",
                      (MAX_ROWS - 1,))
         conn.execute("INSERT INTO evidence VALUES (?,?,?,?,?,?)",

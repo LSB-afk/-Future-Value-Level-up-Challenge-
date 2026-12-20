@@ -6,9 +6,12 @@ import binascii
 import hmac
 import os
 import secrets
+from contextlib import ExitStack
 from http import HTTPStatus
 from ipaddress import ip_address
 from urllib.parse import urlsplit
+
+import request_guard
 
 
 PREFIXES = ("/api/document-requests/", "/api/registry/", "/api/document-checks/", "/api/identity/", "/api/building-register/")
@@ -59,6 +62,10 @@ def _provider_access(handler, token_env, header):
     gateway_key = os.environ.get(token_env)
     if gateway_key and hmac.compare_digest(gateway_key.encode(), handler.headers.get(header, "").encode()):
         return True
+    # 로컬 점검용 루프백 예외는 운영자가 켰을 때만 쓴다. 같은 서버의 역방향 프록시(nginx 기본 설정)를
+    # 거친 외부 요청도 루프백·localhost로 보이므로, 기본값은 거절이다(보안 감사 2026-12-19).
+    if os.environ.get("FITHOME_LOCAL_PROVIDER_ACCESS") != "1":
+        return False
     host = urlsplit("//" + handler.headers.get("Host", "")).hostname
     return (ip_address(handler.client_address[0]).is_loopback and host in {"localhost", "127.0.0.1", "::1"}
             and not any(handler.headers.get(name) for name in ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")))
@@ -67,9 +74,15 @@ def _provider_access(handler, token_env, header):
 def _with_registry_evidence(result):
     """Attach a server-held evidence ID; the document hash itself is not sent to the browser."""
     import sqlite3
-    from document_requests import DocumentRequestError
+    from document_requests import DocumentRequestError, redact_lines
     from evidence_store import issue_registry
     document_hash = result.pop("documentHash", None)
+    # 화면으로 돌려주는 원문 줄은 브라우저 저장소에 남는다. 주민등록번호·전화번호·이메일 형식은 가려서 보낸다.
+    for name in ("evidence", "rightsEvidence"):
+        if isinstance(result.get(name), list):
+            rows = [row for row in result[name] if isinstance(row, dict) and isinstance(row.get("text"), str)]
+            for row, text in zip(rows, redact_lines([row["text"] for row in rows])):
+                row["text"] = text
     try:
         token = issue_registry(result, document_hash) if document_hash else None
     except (sqlite3.Error, DocumentRequestError, OSError):
@@ -92,9 +105,13 @@ def handle_post(handler, path):
         "/api/document-requests/review": review_request,
     }
 
+    upload = ExitStack()
     try:
         if not accepts_json(handler):
             return
+        if path in UPLOAD_PATHS:
+            # 업로드 한 건이 메모리 수십 MB와 PDF 판독 자리를 쓴다. 본문을 읽기 전에 동시 처리 수를 묶는다.
+            upload.enter_context(request_guard.upload_slot(handler))
         limit = MAX_UPLOAD_JSON if path in UPLOAD_PATHS else 64 * 1024
         payload = handler.read_json_body(max_bytes=limit)
         if path in document_routes:
@@ -146,6 +163,8 @@ def handle_post(handler, path):
             handler.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "미지원 서류 요청"})
             return
         handler.send_json(HTTPStatus.OK, {"ok": True, **result})
+    except request_guard.Busy:
+        handler.send_json(HTTPStatus.TOO_MANY_REQUESTS, {"ok": False, "error": "다른 서류 처리 중 · 잠시 후 재제출"})
     except DocumentRequestError as exc:
         handler.send_json(exc.status, {"ok": False, "error": str(exc)})
     except RegistryError as exc:
@@ -154,7 +173,10 @@ def handle_post(handler, path):
         handler.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "주소·파일 형식 확인 필요"})
     except (BrokenPipeError, ConnectionResetError):
         return
-    except Exception:
-        # Token, document text and provider payloads must not be exposed in diagnostics.
+    except Exception as exc:
+        # Token, document text and provider payloads must not be exposed in diagnostics: 종류와 위치만 남긴다.
+        request_guard.log_failure(handler, exc)
         handler.send_json(HTTPStatus.INTERNAL_SERVER_ERROR,
                           {"ok": False, "error": "서류 처리 실패 · 잠시 후 재시도"})
+    finally:
+        upload.close()

@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+import request_guard
 from env_loader import load_dotenv
 
 
@@ -113,6 +114,9 @@ def geocode_with_kakao(query: str) -> dict[str, Any] | None:
     api_key = kakao_key()
     if not api_key:
         return None
+    # 주소 검색도 서비스 전체 하루 상한 안에서만 Kakao를 부른다(접속 주소를 바꿔 가며 불러도 할당량이 여기서 멈춘다).
+    if request_guard.within_daily_budget("kakao_search", request_guard.KAKAO_SEARCH_DAILY_CALLS):
+        raise request_guard.PublicError("오늘 주소 검색 한도 소진 · 좌표('37.5405,127.0692' 형식) 입력 또는 내일 재시도")
 
     params = urllib.parse.urlencode({"query": query})
     request = urllib.request.Request(
@@ -179,6 +183,8 @@ def search_locations_with_kakao(query: str, limit: int = 8) -> list[dict[str, An
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     for endpoint, source in endpoints:
+        if request_guard.within_daily_budget("kakao_suggest", request_guard.KAKAO_SUGGEST_DAILY_CALLS):
+            break
         params = urllib.parse.urlencode({"query": value, "size": max(1, min(limit, 15))})
         request = urllib.request.Request(
             f"{endpoint}?{params}",
@@ -258,7 +264,7 @@ def normalize_address_key(value: str) -> str:
 def resolve_location(query: str, known_locations: dict[str, dict[str, Any]]) -> dict[str, Any]:
     value = (query or "").strip()
     if not value:
-        raise ValueError("위치 값 공란")
+        raise request_guard.PublicError("위치 값 공란")
 
     coordinate = parse_coordinate_text(value)
     if coordinate:
@@ -289,12 +295,22 @@ def resolve_location(query: str, known_locations: dict[str, dict[str, Any]]) -> 
     if kakao:
         return kakao
 
-    raise ValueError(
+    raise request_guard.PublicError(
         f"'{value}' 좌표 변환 실패. 상세 주소 검색은 {KAKAO_KEY_ENV} 필요. 키 없을 시 기본 제공 대표 주소·생활권명·목적지명 또는 '37.5405,127.0692' 형식 좌표 입력"
     )
 
 
 def _request_json(url: str, *, method: str = "GET", headers: dict[str, str] | None = None, body: dict | None = None) -> dict:
+    # TMAP·ODsay 호출도 서비스 전체 하루 상한 안에서만 한다. 제공사마다 무료 한도가 달라 따로 센다.
+    # 넘으면 호출부가 다음 제공사나 거리 기반 추정으로 답한다.
+    if url.startswith(OD_SAY_ENDPOINT):
+        budget = ("odsay", request_guard.ODSAY_DAILY_CALLS)
+    elif url.startswith(TMAP_TRANSIT_ENDPOINT):
+        budget = ("tmap_transit", request_guard.TMAP_TRANSIT_DAILY_CALLS)
+    else:
+        budget = ("tmap", request_guard.TMAP_DAILY_CALLS)
+    if request_guard.within_daily_budget(*budget):
+        raise request_guard.PublicError("오늘 경로 조회 한도 소진")
     encoded_body = None
     request_headers = {"User-Agent": "MoveValue/0.1", **(headers or {})}
     if body is not None:
@@ -386,7 +402,7 @@ def _normalize_odsay(payload: dict[str, Any], origin: dict[str, Any], destinatio
 
     paths = payload.get("result", {}).get("path") or []
     if not paths:
-        raise RuntimeError("ODsay 경로 응답이 비어 있습니다.")
+        raise request_guard.PublicError("ODsay 경로 응답이 비어 있습니다.")
 
     path = min(paths, key=lambda item: _safe_int(item.get("info", {}).get("totalTime"), 9999))
     info = path.get("info", {})
@@ -981,7 +997,7 @@ def build_commute_route(
         try:
             return route_with_tmap_car(origin, destination)
         except Exception as exc:  # noqa: BLE001 - fallback keeps prototype available.
-            errors.append(f"tmap_car: {exc}")
+            errors.append(f"tmap_car: {request_guard.upstream_error(exc)}")
             fallback = fallback_route(origin, destination, "; ".join(errors), selected_mode)
             fallback["errors"] = errors
             return fallback
@@ -990,7 +1006,7 @@ def build_commute_route(
         try:
             return route_with_tmap_walk(origin, destination)
         except Exception as exc:  # noqa: BLE001 - fallback keeps prototype available.
-            errors.append(f"tmap_walk: {exc}")
+            errors.append(f"tmap_walk: {request_guard.upstream_error(exc)}")
             fallback = fallback_route(origin, destination, "; ".join(errors), selected_mode)
             fallback["errors"] = errors
             return fallback
@@ -999,7 +1015,7 @@ def build_commute_route(
         try:
             return route_with_tmap_bicycle(origin, destination)
         except Exception as exc:  # noqa: BLE001 - fallback keeps prototype available.
-            errors.append(f"tmap_bicycle: {exc}")
+            errors.append(f"tmap_bicycle: {request_guard.upstream_error(exc)}")
             fallback = fallback_route(origin, destination, "; ".join(errors), selected_mode)
             fallback["errors"] = errors
             return fallback
@@ -1021,7 +1037,7 @@ def build_commute_route(
                 route["transportMode"] = selected_mode
                 return route
         except Exception as exc:  # noqa: BLE001 - fallback keeps prototype available.
-            errors.append(f"{name}: {exc}")
+            errors.append(f"{name}: {request_guard.upstream_error(exc)}")
 
     fallback = fallback_route(origin, destination, "; ".join(errors) or "사용 가능한 경로 API 키 없음", selected_mode)
     fallback["errors"] = errors

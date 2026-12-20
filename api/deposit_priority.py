@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import request_guard
+
 # 주택임대차보호법 시행령 제10조(보호액)·제11조(보증금 상한), 2023-02-21 시행. 단위: 만원
 SMALL_TENANT = {
     "seoul": {"label": "서울특별시", "cap": 16500, "protected": 5500},
@@ -82,9 +84,9 @@ def repayment_priority(
     확정해 버린다(전체 QA Astra-05).
     """
     if deposit10k is None or deposit10k <= 0:
-        raise ValueError("필수 입력 · 보증금(만원)")
+        raise request_guard.PublicError("필수 입력 · 보증금(만원)")
     if house_price10k is not None and house_price10k <= 0:
-        raise ValueError("집값: 0 초과 필요")
+        raise request_guard.PublicError("집값: 0 초과 필요")
     if housing_type == "multi":
         # 다가구는 주소가 일치하는 서류를 확인한 호출자만 합계액을 제공한다.
         prior_tenants10k = confirmed_prior_deposits10k
@@ -92,7 +94,7 @@ def repayment_priority(
     move_in = _date(move_in_date)
     fixed = _date(fixed_date)
     if any(d and d.year > today.year + 5 for d in (move_in, fixed)):
-        raise ValueError("전입일·확정일자가 먼 미래 날짜 · 날짜 확인 필요")
+        raise request_guard.PublicError("전입일·확정일자가 먼 미래 날짜 · 날짜 확인 필요")
     opposable = move_in + timedelta(days=1) if move_in else None
     my_date = max(opposable, fixed) if opposable and fixed else None
     unknowns: list[str] = []

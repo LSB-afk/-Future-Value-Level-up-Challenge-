@@ -20,6 +20,7 @@ import os
 import urllib.error
 import urllib.request
 
+import request_guard
 from agent_llm import (
     MAX_TURNS,
     TOOL_SCHEMAS,
@@ -105,11 +106,12 @@ def availability() -> dict:
     try:
         tags = _api("/api/tags", None, PROBE_TIMEOUT)
     except (urllib.error.URLError, OSError, ValueError) as exc:
+        # 이 문구는 접속자 화면까지 간다. 내부 주소(OLLAMA_HOST)와 오류 원문은 싣지 않는다.
         return {
             "available": False,
             "backend": "ollama",
             "model": MODEL,
-            "reason": f"Ollama에 연결하지 못했습니다({HOST}). `ollama serve`가 떠 있는지 확인하세요. [{exc}]",
+            "reason": f"Ollama에 연결하지 못했습니다({request_guard.upstream_error(exc)}). `ollama serve`가 떠 있는지 확인하세요.",
         }
 
     names = {str(item.get("name") or "") for item in tags.get("models") or []}
@@ -191,7 +193,8 @@ def agent_chat(messages: list[dict], context: str = "", report_state: dict | Non
                 LOAD_TIMEOUT,
             )
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            return {"ok": False, "error": f"Ollama 호출 실패: {exc}", "toolTrace": tool_trace}
+            # 오류 원문에는 내부 주소(OLLAMA_HOST)가 섞일 수 있다. 접속자에게는 실패 종류만 알린다.
+            return {"ok": False, "error": f"Ollama 호출 실패: {request_guard.upstream_error(exc)}", "toolTrace": tool_trace}
 
         prompt_tokens = int(data.get("prompt_eval_count") or 0)
         peak_prompt = max(peak_prompt, prompt_tokens)

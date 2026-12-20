@@ -8,22 +8,27 @@ and serves the static web prototype from the same origin.
 from __future__ import annotations
 
 import argparse
+import gzip
+import hashlib
 import json
 import math
-import mimetypes
+import os
 import re
 import sqlite3
+import threading
+import time
 from dataclasses import dataclass
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from apartment_adapters import apartment_credential_status, apartments_response, load_apartment_dataset
 from deposit_priority import region_from_address, repayment_priority
 from jeonse_verdict import evaluate as evaluate_jeonse, validate_input as validate_jeonse_input
 from property_feedback import add_feedback, list_feedback
 import precontract_routes
+import request_guard
 from kakao_safety_adapters import kakao_safety_response, kakao_safety_status
 from kakao_soc_adapters import kakao_soc_response, kakao_soc_status
 from property_adapters import property_agent_response, property_detail_response
@@ -137,24 +142,24 @@ def deposit_priority_response(payload: dict) -> dict:
         if value in (None, ""):
             return None
         if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-            raise ValueError(f"{name}: 숫자(만원) 필요")
+            raise request_guard.PublicError(f"{name}: 숫자(만원) 필요")
         try:
             number_value = float(value)
         except ValueError as exc:
-            raise ValueError(f"{name}: 숫자(만원) 필요") from exc
+            raise request_guard.PublicError(f"{name}: 숫자(만원) 필요") from exc
         if not math.isfinite(number_value) or number_value < 0:
-            raise ValueError(f"{name}: 0 이상 숫자 필요")
+            raise request_guard.PublicError(f"{name}: 0 이상 숫자 필요")
         return number_value
 
     def text_value(name: str) -> str | None:
         value = payload.get(name)
         if value is not None and not isinstance(value, str):
-            raise ValueError(f"{name}: 문자열 필요")
+            raise request_guard.PublicError(f"{name}: 문자열 필요")
         return value or None
 
     mortgages = payload.get("mortgages") or []
     if not isinstance(mortgages, list) or not all(isinstance(m, dict) for m in mortgages):
-        raise ValueError("mortgages: [{amount10k, registered}] 배열 필요")
+        raise request_guard.PublicError("mortgages: [{amount10k, registered}] 배열 필요")
     mortgages = [
         # 금액이 비어 있으면 0이 아니라 '모름'(None)이다. 0으로 바꾸면 근저당이 없는 것처럼 계산된다(전체 QA Astra-05).
         {"amount10k": money_value(m.get("amount10k"), "mortgages.amount10k"),
@@ -163,10 +168,10 @@ def deposit_priority_response(payload: dict) -> dict:
     ]
     deposit = money_value(payload.get("deposit10k"), "deposit10k")
     if not deposit:
-        raise ValueError("필수 입력 · deposit10k(보증금, 만원)")
+        raise request_guard.PublicError("필수 입력 · deposit10k(보증금, 만원)")
     prop = payload.get("property") or {}
     if not isinstance(prop, dict):
-        raise ValueError("property: 객체 필요")
+        raise request_guard.PublicError("property: 객체 필요")
     return repayment_priority(
         deposit,
         money_value(payload.get("housePrice10k"), "housePrice10k"),
@@ -203,10 +208,11 @@ def verify_trade_price(payload: dict) -> dict:
         except (ValueError, KeyError):
             candidate = None
         # The property search also accepts partial names. Only an exact ID can establish evidence.
-        # Demo listing IDs identify their parent complex, whose address must also match the report.
+        # The report address must be that complex's address: otherwise one complex's trade price could be
+        # combined with registry evidence issued for another address (보안 감사 2026-12-19).
         if candidate and candidate.get("id") == apartment_id:
             address = (payload.get("property") or {}).get("address")
-            if not listing or (address and address == candidate.get("address")):
+            if address and address == candidate.get("address"):
                 detail = candidate
     notes = [payload["sourceDowngraded"]] if payload.get("sourceDowngraded") else []
     if price.get("source") == "trade":
@@ -484,7 +490,7 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
     # 총점만 눌린 결과가 정상처럼 내려간다. 조용히 틀린 순위 대신 입력을 요구한다.
     if not budget:
         label = {"monthly": "월 주거 예산", "jeonse": "전세 예산", "sale": "매매 예산"}[budget_mode]
-        raise ValueError(f"입력 필요 · {label}")
+        raise request_guard.PublicError(f"입력 필요 · {label}")
 
     return Query(
         budget=budget,
@@ -928,7 +934,7 @@ def validate_destination_scope(label: str, address: str = "") -> None:
     if not label and not address:
         return
     if not seoul_dong_parts(label, address)["ok"]:
-        raise ValueError("회사/목적지: 서울특별시 + 구 + 동까지 확인되는 주소·장소 선택 필요")
+        raise request_guard.PublicError("회사/목적지: 서울특별시 + 구 + 동까지 확인되는 주소·장소 선택 필요")
 
 
 def decorate_dataset(dataset: dict) -> dict:
@@ -1218,7 +1224,7 @@ def resolve_route_location(raw: dict[str, list[str]], prefix: str, fallback_key:
     if fallback_key:
         return resolve_location(fallback_key, known_locations())
 
-    raise ValueError(f"{prefix} 위치 값 필요")
+    raise request_guard.PublicError(f"{prefix} 위치 값 필요")
 
 
 def commute_route(raw: dict[str, list[str]]) -> dict:
@@ -1291,50 +1297,172 @@ def select_agent_engine() -> tuple:
     return None, local
 
 
+AGENT_BODY_BYTES = 256 * 1024
+AGENT_UNAVAILABLE = "AI 상담 사용 불가 · 기본 답변 적용"
+# 화면이 쓰는 종류의 파일만 내보낸다. 형식도 여기서 정한다(운영체제 설정에 맡기면 PC에 따라 .js가 다른 형식으로 나가고,
+# nosniff 헤더 때문에 브라우저가 스크립트를 실행하지 않는다).
+_STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml; charset=utf-8", ".png": "image/png",
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".ico": "image/x-icon", ".webp": "image/webp", ".woff2": "font/woff2",
+}
+_static_index: dict[Path, tuple] = {}  # app/ 폴더 → (훑은 시각, {주소: 파일})
+_static_cache: dict[Path, tuple] = {}  # 파일 → (수정 시각·크기, 본문, gzip 본문, ETag)
+
+
+def static_target(name: str) -> Path | None:
+    """주소에 해당하는 app/ 파일. 내보내도 되는 파일을 미리 훑어 둔 표에서만 찾는다.
+
+    요청 주소로 파일 경로를 만들지 않으므로 상위 폴더로 빠지는 주소, 숨김 파일·폴더(.omc 등), 백업 파일,
+    같은 파일을 가리키는 다른 표기('landlord.html/.', 대소문자만 다른 이름)가 통할 길이 없다.
+    새 파일이 생겼을 수 있으니, 표에 없는 주소가 오면 1초에 한 번까지만 다시 훑는다."""
+    scanned, table = _static_index.get(APP_DIR, (0.0, {}))
+    if name not in table and time.monotonic() - scanned > 1:
+        table = {}
+        for folder, subfolders, names in os.walk(APP_DIR):  # 폴더 바로가기(심볼릭 링크)는 따라가지 않는다
+            subfolders[:] = [sub for sub in subfolders if not sub.startswith(".")]
+            for path in (Path(folder, file) for file in names if not file.startswith(".")):
+                if path.suffix in _STATIC_TYPES and not path.is_symlink():
+                    table[path.relative_to(APP_DIR).as_posix()] = path
+        _static_index[APP_DIR] = (time.monotonic(), table)
+    return table.get(name)
+
+
+def static_file(target: Path) -> tuple:
+    """정적 파일의 본문·gzip 사본·ETag. 파일이 바뀌기 전까지 다시 읽지 않는다."""
+    stat = target.stat()
+    signature = (stat.st_mtime_ns, stat.st_size)
+    entry = _static_cache.get(target)
+    if entry is None or entry[0] != signature:
+        body = target.read_bytes()
+        text = "charset" in _STATIC_TYPES[target.suffix]
+        entry = _static_cache[target] = (signature, body, gzip.compress(body, 6) if text else None,
+                                         '"' + hashlib.sha256(body).hexdigest()[:24] + '"')
+    return entry
+
+
+_STATUS_LOCK = threading.Lock()
+_APARTMENT_SLOTS = threading.BoundedSemaphore(2)
+
+
+def _agent_status(server):
+    # 상태 화면의 조회만 10초간 재사용한다. 상담은 엔진을 직접 다시 확인한다.
+    with _STATUS_LOCK:
+        until, state = getattr(server, "_agent_status_cache", (0, None))
+        if time.monotonic() >= until:
+            try:
+                state = select_agent_engine()[1]
+            except Exception as exc:
+                request_guard.log_failure(None, exc)
+                state = {"available": False}
+            server._agent_status_cache = (time.monotonic() + 10, state)
+        return state
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MoveValueAPI/0.1"
+    timeout = request_guard.IDLE_TIMEOUT_SECONDS  # 멈춘 연결이 스레드를 계속 잡고 있지 못하게 한다
+
+    def setup(self) -> None:
+        super().setup()
+        # 요청 줄과 헤더 전체에도 기한을 둔다. 한 바이트씩 흘려 보내는 연결은 위의 멈춤 제한에 걸리지 않는다.
+        self.rfile = request_guard.request_reader(self.connection)
+
+    def parse_request(self) -> bool:
+        # 요청 줄과 헤더를 읽은 직후, 메서드와 상관없이 한 곳에서 검사한다(요청 수 제한, Host 확인).
+        return super().parse_request() and request_guard.admit(self)
+
+    def finish(self) -> None:
+        request_guard.discard_unread_body(self)
+        super().finish()
 
     def log_message(self, fmt: str, *args) -> None:
         if not getattr(self.server, "quiet", False):
             super().log_message(fmt, *args)
 
-    def send_json(self, status: int, payload: dict) -> None:
-        body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    def log_request(self, code="-", size="-") -> None:
+        # 접속 기록에는 경로까지만 남긴다. 쿼리에는 검색한 주소·목적지가 들어 있다.
+        self.log_message('"%s %s" %s', getattr(self, "command", None) or "-", request_guard.request_path(self), code)
+
+    def log_error(self, fmt, *args) -> None:
+        # 표준 구현의 구문 오류에는 요청 줄 전체가 섞일 수 있다. 응답 코드는 log_request에 남는다.
+        self.log_message("HTTP request error")
+
+    def send_response(self, code, message=None) -> None:
+        # 표준 구현과 달리 Server 헤더(서버·파이썬 버전)를 내보내지 않고, 모든 응답에 보안 헤더를 붙인다.
+        self.log_request(code)
+        self.send_response_only(code, message)
+        self.send_header("Date", self.date_time_string())
+        for name, value in request_guard.security_headers(self):
+            self.send_header(name, value)
+
+    def send_body(self, status: int, content_type: str, body: bytes, packed: bytes | None = None,
+                  etag: str = "", cache: str = "no-store") -> None:
+        """packed(gzip 사본)가 있고 브라우저가 받으면 줄여서 보낸다. 전송량이 5분의 1 안팎으로 준다."""
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        if not precontract_routes.private_api(urlparse(self.path).path):
-            self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", cache)
+        if etag:
+            self.send_header("ETag", etag)
+        if packed is not None:
+            self.send_header("Vary", "Accept-Encoding")
+            if self.accepts_gzip():
+                body = packed
+                self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def accepts_gzip(self) -> bool:
+        for item in (self.headers.get("Accept-Encoding") or "").lower().split(","):
+            name, _, weight = item.partition(";")
+            if name.strip() == "gzip":
+                return weight.replace(" ", "") not in {"q=0", "q=0.0", "q=0.00", "q=0.000"}  # q=0은 '받지 않음'이다
+        return False
+
+    def send_json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+        # 서류·판정 응답은 압축하지 않는다. 압축된 길이로 내용을 추측하는 공격의 여지를 두지 않는다.
+        packed = None
+        if len(body) >= 1024 and self.accepts_gzip() and not precontract_routes.private_api(urlsplit(self.path).path):
+            packed = gzip.compress(body, 5)
+        self.send_body(status, "application/json; charset=utf-8", body, packed)
 
     def do_OPTIONS(self) -> None:
+        # 다른 출처의 사전 요청(preflight)에 허용 헤더를 주지 않는다. 화면과 API는 같은 출처에서만 쓴다.
         self.send_response(HTTPStatus.NO_CONTENT)
-        if not precontract_routes.private_api(urlparse(self.path).path):
-            self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Allow", "GET, HEAD, POST, OPTIONS")
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def read_json_body(self, max_bytes: int = 1_000_000) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
-        if length <= 0 or length > max_bytes:
-            raise ValueError("요청 본문 크기 오류")
-        payload = json.loads(self.rfile.read(length).decode("utf-8"))
+    def read_json_body(self, max_bytes: int = 64 * 1024) -> dict:
+        raw = request_guard.read_body(self, max_bytes)
+        # 큰 본문은 base64 파일 하나를 담은 납작한 객체다. 값 수백만 개로 메모리를 부풀리는 요청은 파싱 전에 거른다.
+        if len(raw) > AGENT_BODY_BYTES and raw.count(b"{") + raw.count(b"[") + raw.count(b",") > 256:
+            raise request_guard.PublicError("JSON 형식 오류")
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (ValueError, RecursionError):
+            raise request_guard.PublicError("JSON 형식 오류") from None
         if not isinstance(payload, dict):
-            raise ValueError("JSON 객체 필요")
+            raise request_guard.PublicError("JSON 객체 필요")
         return payload
 
     def do_POST(self) -> None:
-        parsed = urlparse(self.path)
+        # 경로는 요청 보호기와 같은 urlsplit으로 읽는다. urlparse는 경로 끝의 ';x'를 떼어 내서, 보호기가 모르는 주소
+        # ('/api/agent-chat;x')가 같은 기능으로 들어와 기능별 한도를 비켜 갔다.
+        parsed = urlsplit(self.path)
         if parsed.path.startswith(precontract_routes.PREFIXES):
             precontract_routes.handle_post(self, parsed.path)
             return
-        if parsed.path in {"/api/jeonse-verdict", "/api/property-feedback", "/api/deposit-priority"}:
+        if parsed.path not in {"/api/jeonse-verdict", "/api/property-feedback", "/api/deposit-priority", "/api/agent-chat"}:
+            self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "지원하지 않는 경로"})
+            return
+        # 모든 POST는 같은 출처에서 보낸 JSON만 받는다. 다른 사이트의 폼·스크립트가 방문자 대신 보내지 못한다.
+        if not precontract_routes.accepts_json(self):
+            return
+        if parsed.path != "/api/agent-chat":
             try:
-                if parsed.path == "/api/jeonse-verdict" and not precontract_routes.accepts_json(self):
-                    return
                 payload = self.read_json_body()
                 if parsed.path == "/api/deposit-priority":
                     self.send_json(HTTPStatus.OK, deposit_priority_response(payload))
@@ -1369,11 +1497,7 @@ class Handler(BaseHTTPRequestHandler):
                         result["registryEvidence"] = evidence
                     self.send_json(HTTPStatus.OK, result)
                 else:
-                    # 같은 사이트에서 온 요청만, 실제 있는 단지 키만 받는다(재점검 Astra-17). 매물(listing:) 키는 시연용이라 형식만 본다.
-                    origin = self.headers.get("Origin") or ""
-                    host = self.headers.get("Host") or ""
-                    if origin and urlparse(origin).netloc != host:
-                        raise ValueError("타 사이트 발송 제보 접수 불가")
+                    # 실제 있는 단지 키만 받는다(재점검 Astra-17). 매물(listing:) 키는 시연용이라 형식만 본다.
                     # 앞뒤 공백을 지운 뒤 검사한다(" apt:MADEUP"이 단지 검사를 건너뛰던 문제, 재점검 Astra-17).
                     feedback_key = str(payload.get("key") or "").strip()
                     payload["key"] = feedback_key
@@ -1383,7 +1507,7 @@ class Handler(BaseHTTPRequestHandler):
                         except (ValueError, KeyError):
                             exists = False
                         if not exists:
-                            raise ValueError("존재하지 않는 단지 제보 불가")
+                            raise request_guard.PublicError("존재하지 않는 단지 제보 불가")
                     item = add_feedback(
                         str(payload.get("key") or ""),
                         str(payload.get("category") or ""),
@@ -1391,58 +1515,56 @@ class Handler(BaseHTTPRequestHandler):
                         str(payload.get("role") or ""),
                     )
                     self.send_json(HTTPStatus.OK, {"ok": True, "item": item})
-            except (ValueError, json.JSONDecodeError) as exc:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            except ValueError as exc:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": request_guard.public_error(exc)})
             except OSError:
                 # 제보 저장 등 디스크 오류는 사용자 입력 문제가 아니므로 500으로 알린다(전체 QA Astra-15).
                 self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "서버 저장 실패 · 잠시 후 재시도"})
-            except (TypeError, OverflowError, AttributeError) as exc:
+            except (TypeError, OverflowError, AttributeError, RecursionError) as exc:
                 # 검증이 놓친 이상한 형식이라도 연결을 끊지 말고 400으로 알린다.
                 self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"요청 형식 오류: {type(exc).__name__}"})
             return
-        if parsed.path != "/api/agent-chat":
-            self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": f"unknown path: {parsed.path}"})
-            return
 
-        engine, state = select_agent_engine()
+        engine, _ = select_agent_engine()
         if engine is None:
-            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": state["reason"]})
+            # 준비 안 된 사유(SDK 설치 안내·내부 주소)는 접속자에게 보이지 않는다. /api/agent-status도 같다.
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": AGENT_UNAVAILABLE})
             return
-        agent_chat = engine.agent_chat
 
         try:
-            payload = self.read_json_body()
-            messages = payload.get("messages")
-            if not isinstance(messages, list) or not messages:
-                raise ValueError("messages 배열 필요")
+            payload = self.read_json_body(AGENT_BODY_BYTES)
             # 열린 리포트의 근거 번호·서류 요청 토큰은 document_status 실행 맥락으로만 넘긴다(모델에게는 보내지 않는다).
-            from agent_llm import clean_report_state
+            from agent_llm import AGENT_CONTEXT_CHARS, clean_agent_messages, clean_report_state
 
+            messages = clean_agent_messages(payload.get("messages"))
             report_state = clean_report_state(payload.get("reportState"))
-            result = agent_chat(messages, str(payload.get("context") or ""), report_state)
+            if not request_guard.allow_agent_call(self):
+                return
+            result = engine.agent_chat(messages, str(payload.get("context") or "")[:AGENT_CONTEXT_CHARS], report_state)
         except ValueError as exc:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc)})
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": request_guard.public_error(exc)})
             return
-        except Exception as exc:  # noqa: BLE001 - 프로토타입은 JSON 에러로 응답한다.
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
+        except Exception as exc:  # noqa: BLE001 - 외부 모델 호출 실패는 JSON 오류로 알리고 화면이 기본 답변으로 넘어간다.
+            request_guard.log_failure(self, exc)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "AI 상담 처리 실패 · 기본 답변 적용"})
             return
 
+        if "availability" in result:  # 엔진이 호출 직전에 준비 안 됨으로 바뀐 경우
+            result = {"ok": False, "error": AGENT_UNAVAILABLE}
         self.send_json(HTTPStatus.OK if result.get("ok") else HTTPStatus.SERVICE_UNAVAILABLE, result)
 
     def do_HEAD(self) -> None:
-        parsed = urlparse(self.path)
+        parsed = urlsplit(self.path)
         if parsed.path.startswith("/api/"):
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            if not precontract_routes.private_api(parsed.path):
-                self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             return
-        self.serve_static(parsed.path, head_only=True)
+        self.serve_static(parsed.path)
 
     def do_GET(self) -> None:
-        parsed = urlparse(self.path)
+        parsed = urlsplit(self.path)
         path = parsed.path
 
         try:
@@ -1464,13 +1586,12 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             if path == "/api/agent-status":
-                try:
-                    self.send_json(HTTPStatus.OK, {"ok": True, **select_agent_engine()[1]})
-                except Exception as exc:  # noqa: BLE001 - 상태 조회 실패는 폴백으로 처리한다.
-                    self.send_json(
-                        HTTPStatus.OK,
-                        {"ok": True, "available": False, "reason": f"LLM 모듈 로드 실패: {exc}"},
-                    )
+                state = _agent_status(self.server)
+                # 화면은 available과 model만 쓴다. 준비 안 된 사유(SDK 설치 안내·내부 주소)는 내보내지 않는다.
+                available = bool(state.get("available"))
+                self.send_json(HTTPStatus.OK, {"ok": True, "available": available, "backend": state.get("backend", ""),
+                                               "model": state.get("model", ""),
+                                               "reason": "" if available else AGENT_UNAVAILABLE})
                 return
             if path == "/api/areas":
                 self.send_json(HTTPStatus.OK, decorate_dataset(load_dataset()))
@@ -1487,7 +1608,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, commute_route(parse_qs(parsed.query)))
                 return
             if path == "/api/apartments":
-                self.send_json(HTTPStatus.OK, apartments_response(parse_qs(parsed.query)))
+                if not _APARTMENT_SLOTS.acquire(blocking=False):
+                    request_guard.reject(self, HTTPStatus.SERVICE_UNAVAILABLE, "단지 목록 처리 중 · 잠시 후 재시도", 1)
+                    return
+                try:
+                    self.send_json(HTTPStatus.OK, apartments_response(parse_qs(parsed.query)))
+                finally:
+                    _APARTMENT_SLOTS.release()
                 return
             if path == "/api/kakao-soc":
                 self.send_json(HTTPStatus.OK, kakao_soc_response(parse_qs(parsed.query)))
@@ -1516,42 +1643,51 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, apartment_recommendations(query))
                 return
             self.serve_static(path)
-        except ValueError as exc:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(exc), "integrations": integration_status()})
-        except Exception as exc:  # noqa: BLE001 - API should return JSON error in prototype mode.
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(exc)})
+        except (ValueError, OverflowError) as exc:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": request_guard.public_error(exc), "integrations": integration_status()})
+        except Exception as exc:  # noqa: BLE001 - 예상 못 한 오류는 기록만 하고, 내부 문구는 접속자에게 보이지 않는다.
+            request_guard.log_failure(self, exc)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "서버 오류 · 잠시 후 재시도"})
 
-    def serve_static(self, path: str, head_only: bool = False) -> None:
+    def serve_static(self, path: str) -> None:
         if path in {"", "/", "/app", "/app/"}:
-            target = APP_DIR / "index.html"
+            name = "index.html"
         elif path.startswith("/app/"):
-            target = APP_DIR / unquote(path.removeprefix("/app/"))
+            name = unquote(path.removeprefix("/app/"))
         else:
-            target = APP_DIR / unquote(path.lstrip("/"))
+            name = unquote(path.lstrip("/"))
 
-        target = target.resolve()
-        if not (target == APP_DIR.resolve() or APP_DIR.resolve() in target.parents):
-            self.send_error(HTTPStatus.FORBIDDEN)
-            return
-        if not target.is_file():
+        target = static_target(name)
+        if target is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
+        try:
+            _, body, packed, etag = static_file(target)
+        except OSError:  # 표를 만든 뒤에 지워진 파일
+            _static_index.clear()
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        # 파일이 그대로면 본문 없이 304로 답한다. 매번 다시 확인하므로 오래된 파일이 쓰일 일은 없다.
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        if len(body) > 100_000 and not request_guard.allow(self, "asset"):
+            return
+        self.send_body(HTTPStatus.OK, _STATIC_TYPES[target.suffix], body, packed, etag, cache="no-cache")
 
-        body = target.read_bytes()
-        content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        if content_type.startswith("text/") or target.suffix in {".js", ".json"}:
-            content_type += "; charset=utf-8"
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", content_type)
-        if target.name == "landlord.html":
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        if not head_only:
-            self.wfile.write(body)
+
+def _clean_documents(stop):
+    from document_requests import purge_expired
+
+    while not stop.is_set():
+        try:
+            purge_expired()
+        except (sqlite3.Error, OSError, ValueError) as exc:
+            request_guard.log_failure(None, exc, "document_cleanup_error")
+        stop.wait(60)
 
 
 def main() -> None:
@@ -1561,10 +1697,18 @@ def main() -> None:
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server = request_guard.GuardedServer((args.host, args.port), Handler)
     server.quiet = args.quiet
     print(f"MoveValue API listening at http://{args.host}:{args.port}/")
-    server.serve_forever()
+    stop = threading.Event()
+    worker = threading.Thread(target=_clean_documents, args=(stop,), daemon=True)
+    worker.start()
+    try:
+        server.serve_forever()
+    finally:
+        stop.set()
+        worker.join(timeout=6)
+        server.server_close()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from datetime import date
 
 from document_requests import (
     MAX_PDF_BYTES, DocumentRequestError, _address_key, _compact, _date_in, _evidence,
-    _norm, _pdf_lines, _requested_building, _today,
+    _norm, _pdf_lines, _requested_building, _safe_pages, _today, redact,
 )
 from jeonse_verdict import REGISTRY_FRESH_DAYS
 
@@ -40,14 +40,11 @@ _USES = re.compile(r"(?:(?:제[12]종)?근린생활시설|단독주택|공동주
                    r"연립주택|다중주택|오피스텔|업무시설|숙박시설|기숙사|판매시설|교육연구시설|"
                    r"노유자시설|문화및집회시설|제조업소|창고시설|공장|주차장|부대시설|복리시설|[(),/·및])+")
 _PRIVATE_FIELD = re.compile(r"(?:소유자|주민등록번호|법인등록번호|성명|전화번호|연락처|휴대폰|이메일|전자우편)\s*[:：]")
-_PRIVATE_NUMBER = re.compile(r"(?<!\d)(?:\d{6}[\s\-‐–]?[1-8][\d*]{6}|0\d{1,2}[- ]\d{3,4}[- ]\d{4})(?!\d)")
 
 
 def _excerpt(field, page, line, raw):
-    raw = _PRIVATE_FIELD.split(raw, maxsplit=1)[0].strip()
-    safe = _PRIVATE_NUMBER.sub("[개인정보 가림]", raw)
-    safe = re.sub(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", "[이메일 가림]", safe)
-    return _evidence(field, page, line, safe)
+    # 개인 항목 이름표(소유자: 등) 뒤는 버린다. 남은 줄의 주민등록번호·전화번호·이메일은 _evidence가 가린다.
+    return _evidence(field, page, line, _PRIVATE_FIELD.split(raw, maxsplit=1)[0])
 
 
 def _address_parts(value):
@@ -95,6 +92,7 @@ def _address_status(address, fields, scope):
 
 
 def _read_fields(kind, pages):
+    safe = _safe_pages(pages)
     fields = {name: [] for name in _LABELS}
     scopes, evidence, record_pages, address_pages = set(), [], set(), set()
     numbered_pages = set()
@@ -110,7 +108,7 @@ def _read_fields(kind, pages):
                 scope = ("unit" if "전유부" in key else "building" if ("일반" in key or "표제부" in key)
                          else "unspecified")
                 scopes.add(scope)
-                evidence.append(_excerpt("title", page, pos + 1, raw))
+                evidence.append(_excerpt("title", page, pos + 1, safe[page - 1][pos]))
                 continue
             if kind == "broker" and "대상물건의표시" in key and len(key) < 18:
                 in_subject = True
@@ -118,7 +116,7 @@ def _read_fields(kind, pages):
                 in_subject = False
             if kind == "building" and key in {"[위반건축물]", "(위반건축물)"}:
                 fields["violation"].append("지정")
-                evidence.append(_excerpt("violation", page, pos + 1, raw))
+                evidence.append(_excerpt("violation", page, pos + 1, safe[page - 1][pos]))
                 record_pages.add(page)
                 continue
             if kind == "broker" and _date_in(raw) and re.fullmatch(r"\d{4}년\d{1,2}월\d{1,2}일", key):
@@ -126,7 +124,7 @@ def _read_fields(kind, pages):
                 previous = _compact("".join(rows[max(0, pos - 3):pos]))
                 if "수령합니다" in previous and "증명서류" in previous:
                     fields["issuedAt"].append(raw)
-                    evidence.append(_excerpt("issuedAt", page, pos + 1, raw))
+                    evidence.append(_excerpt("issuedAt", page, pos + 1, safe[page - 1][pos]))
             match = _FIELD_RE.fullmatch(_norm(raw))
             if not match:
                 continue
@@ -150,10 +148,16 @@ def _read_fields(kind, pages):
                 if candidate and not _FIELD_RE.fullmatch(_norm(candidate)):
                     value, next_line = candidate, True
             # A split blank label must not capture an owner's personal row as its value.
-            if value and (_PRIVATE_FIELD.search(value) or _PRIVATE_NUMBER.search(value)):
+            # 개인 번호 판별은 근거 줄 가림(redact)과 같은 규칙을 쓴다. 구분 기호가 없거나 다른 전화번호·주민등록번호도 걸린다.
+            source_pos = pos + int(next_line)
+            if value and (_PRIVATE_FIELD.search(value) or redact(value) != value
+                          or rows[source_pos] != safe[page - 1][source_pos]):
                 continue
-            if field in {"site", "road"} and not re.search(r"[가-힣].*\d", value):
-                continue
+            if field in {"site", "road"}:
+                # 한글 뒤에 숫자가 있어야 주소다. 정규식 하나("[가-힣].*\d")로 보면 숫자 없는 긴 줄에서 글자 수의 제곱만큼 느리다.
+                hangul = re.search(r"[가-힣]", value)
+                if not (hangul and re.search(r"\d", value[hangul.end():])):
+                    continue
             if field in {"unit", "block"}:
                 pattern = _UNIT if field == "unit" else _BLOCK
                 if not pattern.fullmatch(_compact(value)):
@@ -170,9 +174,9 @@ def _read_fields(kind, pages):
                 # A bare label, an instruction or unchecked options cannot prove non-violation.
                 value, next_line = "", False
             fields[field].append(value)
-            evidence.append(_excerpt(field, page, pos + 1, raw))
+            evidence.append(_excerpt(field, page, pos + 1, safe[page - 1][pos]))
             if next_line:
-                evidence.append(_excerpt(field, page, pos + 2, rows[pos + 1]))
+                evidence.append(_excerpt(field, page, pos + 2, safe[page - 1][pos + 1]))
             if field in {"site", "road"}:
                 address_pages.add(page)
             if field in {"violation", "officeNumber", "use"}:

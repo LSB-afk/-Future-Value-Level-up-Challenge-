@@ -18,10 +18,12 @@ import unicodedata
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from itertools import accumulate
 from pathlib import Path
 
 
 MAX_PDF_BYTES = 4 * 1024 * 1024
+MAX_LINE_CHARS = 1000
 REQUEST_LIFETIME = 7 * 86400
 MAX_REQUESTS = 1000
 PDF_SLOTS = threading.BoundedSemaphore(2)
@@ -106,12 +108,17 @@ def _invalid_token():
     return DocumentRequestError(404, "서류 요청 없음 또는 유효기간 경과")
 
 
-def private_db_file(name):
-    """A 0600 SQLite file under the document store, which must stay outside the served repository."""
+def _store_root():
     root = Path(os.environ.get("FITHOME_DOCUMENT_STORE") or Path.home() / ".fithome" / "document-requests").expanduser().resolve()
     repo = Path(__file__).resolve().parents[1]
     if root == repo or repo in root.parents:
         raise DocumentRequestError(503, "서류 저장 경로는 서비스 공개 폴더 밖으로 설정 필요")
+    return root
+
+
+def private_db_file(name):
+    """A 0600 SQLite file under the document store, which must stay outside the served repository."""
+    root = _store_root()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     dbfile = root / name
     with os.fdopen(os.open(dbfile, os.O_RDWR | os.O_CREAT, 0o600), "rb"):
@@ -126,6 +133,7 @@ def _db():
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA secure_delete=ON")  # 만료·삭제된 서류 내용이 DB 파일의 빈 공간에 남지 않게 0으로 덮는다
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS requests (
                 id INTEGER PRIMARY KEY, owner TEXT NOT NULL UNIQUE, recipient TEXT NOT NULL UNIQUE,
@@ -137,23 +145,45 @@ def _db():
                 PRIMARY KEY(request_id, kind)
             );
         """)
-        with conn:
-            conn.execute("DELETE FROM requests WHERE expires <= ?", (int(time.time()),))
         yield conn
     finally:
         conn.close()
 
 
-def _request(conn, payload, role):
+def purge_expired():
+    """일반 조회에는 쓰기 작업을 섞지 않는다. 서버가 별도로 실행한다."""
+    if (_store_root() / "requests.sqlite3").is_file():
+        with _db() as conn, conn:
+            conn.execute("DELETE FROM requests WHERE expires <= ?", (int(time.time()),))
+
+
+def _token(payload, role):
     secret = payload.get(role + "Token")
     if not isinstance(secret, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", secret):
         raise _invalid_token()
+    return secret
+
+
+def _request(conn, payload, role):
+    secret = _token(payload, role)
     column = {"owner": "owner", "recipient": "recipient"}[role]
     row = conn.execute(f"SELECT * FROM requests WHERE {column}=? AND expires>?",
                        (_fingerprint(secret), int(time.time()))).fetchone()
     if row is None:
         raise _invalid_token()
     return row
+
+
+@contextmanager
+def _authorized(payload, role, *, write=False):
+    _token(payload, role)  # 형식 오류는 파일을 열기 전에 거절한다.
+    if not (_store_root() / "requests.sqlite3").is_file():
+        raise _invalid_token()
+    with _db() as conn, conn:
+        if write:
+            conn.execute("BEGIN IMMEDIATE")
+        row = _request(conn, payload, role)
+        yield conn, row
 
 
 def _public(row):
@@ -176,6 +206,7 @@ def create_request(payload):
     owner, recipient = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     with _db() as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DELETE FROM requests WHERE expires <= ?", (int(time.time()),))
         if conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] >= MAX_REQUESTS:
             raise DocumentRequestError(429, "서류 요청 추가 불가 · 잠시 후 재시도")
         conn.execute("INSERT INTO requests(owner,recipient,address,requested,expires) VALUES(?,?,?,?,?)",
@@ -216,22 +247,24 @@ def _owner_view(conn, row):
         "SELECT detail FROM documents WHERE request_id=? ORDER BY kind", (row["id"],))]
     prior = None
     for doc in docs:
+        # 이전 버전이 저장한 근거도 응답 직전에 원문 순서로 한 번 더 확인한다.
+        rows = sorted(doc.get("evidence", []), key=lambda item: (item["page"], item["line"]))
+        for item, masked in zip(rows, redact_lines([item["text"] for item in rows])):
+            item["text"] = masked
         if doc["kind"] == "fixedDate" and doc["status"] == "confirmed":
             prior = doc["amount10k"]
     return {**_public(row), "documents": docs, "priorDeposits10k": prior}
 
 
 def get_request(payload):
-    with _db() as conn:
-        return _owner_view(conn, _request(conn, payload, "owner"))
+    with _authorized(payload, "owner") as (conn, row):
+        return _owner_view(conn, row)
 
 
 def extend_request(payload):
     additions = payload.get("requested")
     _validate_requested(additions)
-    with _db() as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        row = _request(conn, payload, "owner")
+    with _authorized(payload, "owner", write=True) as (conn, row):
         merged = list(dict.fromkeys([*json.loads(row["requested"]), *additions]))
         conn.execute("UPDATE requests SET requested=? WHERE id=?", (json.dumps(merged), row["id"]))
         return _owner_view(conn, _request(conn, payload, "owner"))
@@ -241,8 +274,7 @@ def confirmed_prior(owner_token, address):
     if not isinstance(address, str) or not owner_token:
         return None
     try:
-        with _db() as conn:
-            row = _request(conn, {"ownerToken": owner_token}, "owner")
+        with _authorized({"ownerToken": owner_token}, "owner") as (conn, row):
             if _address_key(row["address"]) == _address_key(address):
                 return _owner_view(conn, row)["priorDeposits10k"]
     except DocumentRequestError as exc:
@@ -252,8 +284,7 @@ def confirmed_prior(owner_token, address):
 
 
 def get_recipient(payload):
-    with _db() as conn:
-        row = _request(conn, payload, "recipient")
+    with _authorized(payload, "recipient") as (conn, row):
         submitted = [r[0] for r in conn.execute("SELECT kind FROM documents WHERE request_id=?", (row["id"],))]
         return {**_public(row), "submitted": submitted,
                 "consent": {"version": CONSENT_VERSION, "terms": [dict(t) for t in CONSENT_TERMS]}}
@@ -270,13 +301,19 @@ def _consent(payload):
             "consentAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
+def _worker_env():
+    """PDF 판독 프로세스에 넘기는 환경 변수. API 키 같은 서버 비밀은 빼고 실행에 필요한 값만 남긴다."""
+    return {name: os.environ[name] for name in ("PATH", "LD_LIBRARY_PATH", "LANG", "LC_ALL") if name in os.environ}
+
+
 def _pdf_lines(raw):
     """Run the installed text extractor in a short-lived process. No document is written to disk."""
-    if not PDF_SLOTS.acquire(blocking=False):
+    # 판독 한 건은 길어야 10초다. 자리가 날 때까지 그만큼은 기다려, 몇 건이 겹쳤다고 바로 거절하지 않는다.
+    if not PDF_SLOTS.acquire(timeout=10):
         raise DocumentRequestError(429, "다른 서류 판독 중 · 잠시 후 재제출")
     try:
         process = subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "--pdf-lines"],
-                                 input=raw, capture_output=True, timeout=10)
+                                 input=raw, capture_output=True, timeout=10, env=_worker_env())
     except subprocess.TimeoutExpired:
         raise DocumentRequestError(422, "제한 시간 내 판독 실패 · 해당 서류만 담은 PDF로 제출 필요") from None
     finally:
@@ -285,12 +322,18 @@ def _pdf_lines(raw):
         raise DocumentRequestError(503, "서버 PDF 판독 모듈 사용 불가")
     if process.returncode != 0:
         raise DocumentRequestError(422, "PDF 판독 실패 · 잠금 없는 25쪽 이하 원본 PDF 제출 필요")
-    return json.loads(process.stdout)
+    pages = json.loads(process.stdout)
+    # 뽑은 줄은 이 서버 프로세스 안에서 정규식으로 해석한다(판독 프로세스의 CPU 제한 밖이다).
+    # 추출기가 여러 칸을 한 줄로 합친 경우도 있어, 지나치게 긴 줄은 문서 전체를 거절한다.
+    if any(len(line) > MAX_LINE_CHARS for page in pages for line in page):
+        raise DocumentRequestError(422, "한 줄이 지나치게 긴 PDF · 발급받은 원본 PDF 제출 필요")
+    return pages
 
 
 def _extract_worker():
     import resource
     resource.setrlimit(resource.RLIMIT_CPU, (6, 7))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))  # 판독 프로세스는 파일을 쓰지 못한다(결과는 표준 출력으로만 낸다)
     if sys.platform.startswith("linux"):
         resource.setrlimit(resource.RLIMIT_AS, (768 * 1024 * 1024, 768 * 1024 * 1024))
     try:
@@ -359,13 +402,135 @@ def _field(line, label):
     return matched[1] if matched else None
 
 
+# 원문 줄에 남기지 않는 값: 주민등록번호(구분 기호가 없거나 다르거나 뒷자리가 가려진 것 포함), 전화번호, 이메일.
+# 모양만 다른 글자(전각 숫자·기호, 가운뎃점, 여러 가지 줄표, 폭 없는 공백)는 글자 수가 같은 대조용 사본에서
+# 흔한 글자로 바꿔 놓고 찾은 뒤, 원문의 같은 자리를 가린다.
+_LOOKALIKE = str.maketrans(
+    "".join(map(chr, range(0xFF10, 0xFF1A))) + "\uff0b\uff20\uff0e\uff0a" + "\u00b7\u30fb\u318d"
+    + "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\uff0d\ufe63\u2500\u3161\u30fc" + "\u200b\u200c\u200d\u2060\ufeff",
+    "0123456789" + "+@.*" + "..." + "-" * 12 + " " * 5)
+_LOOKALIKE.update(str.maketrans("（）。｡／", "()../"))
+_SEP = r"[\s\-./()]"
+_PHONE = rf"(?:(?:1[016-9]|70){_SEP}*\d{{3,4}}{_SEP}*\d{{4}}|\d{{1,2}}{_SEP}+\d{{3,4}}{_SEP}+\d{{4}})"
+_RRN_TAIL = r"[1-8*](?:\s*[\d*]){6}"
+# 앞뒤에 다른 숫자가 바로 붙어 있으면 다른 번호(문서번호·금액)로 보고 넘어간다. '+82'로 시작하면 앞의 숫자와 섞일 일이 없어 그대로 찾는다.
+_PRIVATE_NUMBER = re.compile(
+    rf"(?:(?<!\d)(?:\d{{6}}{_SEP}*{_RRN_TAIL}"  # 주민등록번호·외국인등록번호
+    rf"|0{_PHONE})|\+82{_SEP}*{_PHONE})(?!\d)")
+# 줄표나 빗금이 있는 주민등록번호는 앞뒤에 다른 숫자가 이어져도 가린다.
+_GLUED_RRN = re.compile(rf"\d{{6}}\s*[-/]\s*{_RRN_TAIL}")
+_EMAIL_LOCAL = "._!#$%&'*+/=?^_`{|}~-"
+
+
+def _email_spans(text, breaks):
+    """이메일 자리를 '@' 양옆만 보고 찾는다. 줄이 아무리 길어도 글자 수에 비례하는 시간만 쓴다.
+
+    정규식 하나로 찾으면 '@' 없는 긴 글자열에서 글자 수의 제곱만큼 느려져, 업로드 한 건이 서버를 수십 초 멈춘다."""
+    spans, at = [], text.find("@")
+    while at != -1:
+        start = at
+        if at and text[at - 1] == '"':
+            for opening in range(at - 2, max(-1, at - 65), -1):
+                if text[opening] == '"' and (not opening or text[opening - 1] != "\\"):
+                    start = opening
+                    break
+        else:
+            while start > 0 and at - start < 64 and (text[start - 1].isalnum() or text[start - 1] in _EMAIL_LOCAL):
+                if start in breaks and start < at:
+                    # 별도 행의 한글 제목·주소 끝 숫자를 앞부분으로 오인하지 않는다.
+                    prev = text[start - 1]
+                    if text[start] != "." and not (prev.isascii() and (prev.isalpha() or prev in _EMAIL_LOCAL)):
+                        break
+                start -= 1
+        end = at + 1
+        dot = None
+        while end < len(text) and end - at <= 255 and (text[end].isalnum() or text[end] in "._-"):
+            # 한 줄에서 주소가 끝났으면 다음 줄의 제목·도로명까지 도메인에 포함하지 않는다.
+            if end in breaks and dot is not None and end - dot >= 3 and text[end] != ".":
+                break
+            if text[end] == ".":
+                dot = end
+            end += 1
+        labels, last = text[at + 1:end].split("."), ""
+        # 최상위 도메인은 글자뿐이다. 칸이 붙어 뽑힌 뒤쪽 숫자("example.com010-1234-5678", "example.com.031.123.4567")는 주소에 넣지 않는다.
+        while len(labels) > 1:
+            last = labels[-1]
+            if not last.startswith("xn--"):
+                last = last[:next((i for i, ch in enumerate(last) if not ch.isalpha()), len(last))]
+            if len(last) >= 2:
+                break
+            labels.pop()
+        head = ".".join(labels[:-1])
+        if start < at and head and len(last) >= 2:
+            spans.append((start, at + 1 + len(head) + 1 + len(last)))
+        at = text.find("@", end)
+    return spans
+
+
+def _private_spans(text, breaks=frozenset()):
+    shadow = text.translate(_LOOKALIKE)
+    if not shadow.isascii():
+        shadow = "".join(str(unicodedata.decimal(ch)) if ch.isdecimal() else ch for ch in shadow)
+    spans = [(start, end, "[이메일 가림]") for start, end in _email_spans(shadow, breaks)]
+    numbers = [found.span() for found in _GLUED_RRN.finditer(shadow)]
+    # 찾은 자리를 비워 두고 나머지를 찾는다. 그 번호에 붙어 있던 전화번호·주민등록번호도 이제 따로 떨어져 걸린다.
+    shadow = _GLUED_RRN.sub(lambda found: " " * len(found[0]), shadow)
+    numbers += [found.span() for found in _PRIVATE_NUMBER.finditer(shadow)]
+    spans += [(start, end, "[개인번호 가림]") for start, end in numbers]
+    return spans
+
+
+def redact(text):
+    return _mask_spans(text, _private_spans(text))
+
+
+def _mask_spans(text, spans):
+    parts, done = [], 0
+    for start, end, label in sorted(spans):
+        if start >= done:
+            parts += [text[done:start], label]
+        done = max(done, end)  # 겹친 구간(붙어 뽑힌 번호와 이메일)은 앞의 표지 하나로 끝까지 가린다
+    return "".join(parts) + text[done:]
+
+
+def redact_lines(lines):
+    """PDF 줄바꿈을 제거한 사본에서 행을 걸치는 값도 찾고 원본 줄 번호는 유지한다."""
+    if len(lines) < 2:
+        return [redact(line) for line in lines]
+    # 한 줄씩 찾은 구간도 따로 유지한다. 이어 붙일 때 앞뒤 숫자에 섞일 수 있다.
+    trimmed = [line.strip() for line in lines]
+    joined = "".join(trimmed)
+    spans = sorted(_private_spans(joined, set(accumulate(map(len, trimmed)))))
+    masked, offset, cursor = [], 0, 0
+    for line, content in zip(lines, trimmed):
+        end = offset + len(content)
+        padding = len(line) - len(line.lstrip())
+        while cursor < len(spans) and spans[cursor][1] <= offset:
+            cursor += 1
+        local = _private_spans(line)
+        j = cursor
+        while j < len(spans) and spans[j][0] < end:
+            left, right, label = spans[j]
+            if content and (left < offset or right > end):
+                local.append((padding + max(left, offset) - offset, padding + min(right, end) - offset, label))
+            j += 1
+        masked.append(_mask_spans(line, local))
+        offset = end
+    return masked
+
+
+def _safe_pages(pages):
+    rows = iter(redact_lines([line for page in pages for line in page]))
+    return [[next(rows) for _ in page] for page in pages]
+
+
 def _evidence(field, page, line, text):
     # Retain source lines, not complete certificates or personal register numbers.
-    safe = re.sub(r"(?<!\d)\d{6}\s*[-‐–]\s*[1-8]\d{6}(?!\d)", "[개인번호 가림]", text.strip())
-    return {"field": field, "page": page, "line": line, "text": safe[:350]}
+    return {"field": field, "page": page, "line": line, "text": redact(text.strip())[:350]}
 
 
 def _analyze(kind, address, pages):
+    safe = _safe_pages(pages)
     evidence, dates, expiries, addresses, amounts, issues = [], [], [], [], [], []
     titles = set()
     entries = []
@@ -380,48 +545,49 @@ def _analyze(kind, address, pages):
             for title in KINDS[kind]:
                 if title in line and len(line) <= 64 and not (kind == "nationalTax" and "지방세" in line):
                     if title not in titles:
-                        evidence.append(_evidence("title", page_index, i + 1, raw))
+                        evidence.append(_evidence("title", page_index, i + 1, safe[page_index - 1][i]))
                     titles.add(title)
             marker = _ADDRESS_FIELD.fullmatch(_norm(raw))
             if marker:
                 value = marker[1]
-                evidence.append(_evidence("address", page_index, i + 1, raw))
+                evidence.append(_evidence("address", page_index, i + 1, safe[page_index - 1][i]))
                 if not value and i + 1 < len(lines):
                     value = lines[i + 1]
-                    evidence.append(_evidence("address", page_index, i + 2, value))
+                    evidence.append(_evidence("address", page_index, i + 2, safe[page_index - 1][i + 1]))
                 addresses.append(_address_key(value))
             for key, label, output in (("issuedAt", _ISSUE_LABEL, dates),
                                        ("expiresOn", _EXPIRY_LABEL, expiries)):
                 value = _field(raw, label)
                 if value is None:
                     continue
-                evidence.append(_evidence(key, page_index, i + 1, raw))
+                evidence.append(_evidence(key, page_index, i + 1, safe[page_index - 1][i]))
                 if not value and i + 1 < len(lines):
                     value = _compact(lines[i + 1])
-                    evidence.append(_evidence(key, page_index, i + 2, lines[i + 1]))
+                    evidence.append(_evidence(key, page_index, i + 2, safe[page_index - 1][i + 1]))
                 output.append(_date_in(value))
             if kind == "fixedDate":
                 if _PARTIAL.search(line):
                     partial_total = True
-                    evidence.append(_evidence("entry", page_index, i + 1, raw))
+                    evidence.append(_evidence("entry", page_index, i + 1, safe[page_index - 1][i]))
                 if re.fullmatch(rf"(?:대상범위|산정범위|확인범위|적용범위|범위)[:：]?{_BUILDING_SCOPE}", line):
                     whole_building = True
-                    evidence.append(_evidence("scope", page_index, i + 1, raw))
+                    evidence.append(_evidence("scope", page_index, i + 1, safe[page_index - 1][i]))
                 value = _field(raw, _SCOPED_TOTAL_LABEL)
                 if value is not None:
                     if re.search(_BUILDING_SCOPE, line):
                         whole_building = True
-                    evidence.append(_evidence("amount", page_index, i + 1, raw))
+                    evidence.append(_evidence("amount", page_index, i + 1, safe[page_index - 1][i]))
                     if not value and i + 1 < len(lines):
                         value = _compact(lines[i + 1])
-                        evidence.append(_evidence("amount", page_index, i + 2, lines[i + 1]))
+                        evidence.append(_evidence("amount", page_index, i + 2, safe[page_index - 1][i + 1]))
                     amounts.append(_amount_in(value))
                 elif len(entries) < 8 and (
-                    ("보증금" in line and re.search(r"\d.*원", line))
+                    # 숫자 뒤에 '원'이 있는 보증금 줄. 정규식 하나("\d.*원")로 보면 '원' 없는 긴 숫자 줄에서 제곱으로 느리다.
+                    ("보증금" in line and (digit := re.search(r"\d", line)) and "원" in line[digit.end():])
                     or re.fullmatch(r"(?:금)?[\d,억천만백십.]+(?:원(?:정)?)", line)
                     or re.fullmatch(r"\d{1,3}(?:,\d{3}){2,}", line)
                 ):
-                    entries.append(_evidence("entry", page_index, i + 1, raw))
+                    entries.append(_evidence("entry", page_index, i + 1, safe[page_index - 1][i]))
     evidence.extend(entries)
     if not titles:
         issues.append("문서 제목으로 요청 서류 종류 확인 불가")
@@ -475,8 +641,7 @@ def _analyze(kind, address, pages):
 
 def submit_document(payload):
     kind = payload.get("kind")
-    with _db() as conn:
-        row = _request(conn, payload, "recipient")
+    with _authorized(payload, "recipient") as (conn, row):
         if kind not in json.loads(row["requested"]):
             raise DocumentRequestError(400, "이 요청에 포함된 서류 선택 필요")
     consent = _consent(payload)
@@ -490,7 +655,7 @@ def submit_document(payload):
     if len(raw) > MAX_PDF_BYTES or not raw.startswith(b"%PDF-"):
         raise DocumentRequestError(400, "4MB 이하 PDF 파일 제출 필요")
     fingerprint = hashlib.sha256(raw).hexdigest()
-    with _db() as conn:
+    with _authorized(payload, "recipient") as (conn, row):
         cached = conn.execute("SELECT detail FROM documents WHERE request_id=? AND kind=? AND fingerprint=?",
                               (row["id"], kind, fingerprint)).fetchone()
         if cached:
@@ -499,9 +664,7 @@ def submit_document(payload):
     detail["fingerprint"] = fingerprint
     # 같은 파일을 다시 보내면 처음 동의한 기록이 그대로 남는다.
     detail.update(consent)
-    with _db() as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        row = _request(conn, payload, "recipient")
+    with _authorized(payload, "recipient", write=True) as (conn, row):
         # Retries of identical documents preserve an owner's confirmation.
         conn.execute("""INSERT INTO documents(request_id,kind,fingerprint,detail) VALUES(?,?,?,?)
                         ON CONFLICT(request_id,kind) DO UPDATE SET fingerprint=excluded.fingerprint,detail=excluded.detail
@@ -512,9 +675,7 @@ def submit_document(payload):
 
 
 def review_request(payload):
-    with _db() as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        row = _request(conn, payload, "owner")
+    with _authorized(payload, "owner", write=True) as (conn, row):
         kind, fingerprint = payload.get("kind"), payload.get("fingerprint")
         if not isinstance(kind, str) or kind not in KINDS or not isinstance(fingerprint, str):
             raise DocumentRequestError(400, "확인 대상 문서 지정 필요")
@@ -534,8 +695,7 @@ def confirmed_tax(owner_token, address):
     if not isinstance(address, str) or not owner_token:
         return False
     try:
-        with _db() as conn:
-            row = _request(conn, {"ownerToken": owner_token}, "owner")
+        with _authorized({"ownerToken": owner_token}, "owner") as (conn, row):
             if _address_key(row["address"]) == _address_key(address):
                 confirmed = {doc["kind"] for doc in _owner_view(conn, row)["documents"] if doc["status"] == "confirmed"}
                 return {"nationalTax", "localTax"} <= confirmed

@@ -224,7 +224,7 @@ def test_failed_month_is_negative_cached() -> None:
     try:
         for _ in range(3):
             items, error, _ = rpa.month_items("rent", "k", "11200", deal_ym, rpa.parse_rent_item)
-            assert items == [] and "timeout" in error
+            assert items == [] and error == "연결 실패"  # 오류 원문("timeout") 대신 실패 종류만 알린다
         # 주변 시세 계산(district_items)도 방금 실패한 달을 다시 부르지 않고, 불완전으로 알린다.
         rows, incomplete = rpa.district_items("rent", "k", "11200", rpa.parse_rent_item, months=1)
     finally:

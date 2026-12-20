@@ -22,6 +22,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from math import isfinite
 
+import request_guard
 from jeonse_guide import (
     DEPOSIT_MISSING_LABEL, MORTGAGE_PENDING_LABEL, PRIOR_PENDING_LABEL, aftercare, deposit_guide,
     documents, guarantees, market_gap_check, pending_senior_reason, repayment,
@@ -103,23 +104,23 @@ MAX_MONEY_10K = 10_000_000  # 1,000억원. 이보다 크면 단위를 잘못 넣
 def validate_input(inp, today: date | None = None) -> dict:
     """요청 본문을 검사해 잘못된 값은 ValueError(→ 400)로 돌려보내고, 믿을 수 없는 출처는 낮춘다."""
     if not isinstance(inp, dict):
-        raise ValueError("JSON 객체 필요")
+        raise request_guard.PublicError("JSON 객체 필요")
     today = today or date.today()
     scalar = (str, int, float, bool, type(None))
     for key in SECTIONS:
         if key in inp and inp[key] is not None and not isinstance(inp[key], dict):
-            raise ValueError(f"{key}: 객체 필요")
+            raise request_guard.PublicError(f"{key}: 객체 필요")
         for field, value in (inp.get(key) or {}).items():
             if not isinstance(value, scalar):
-                raise ValueError(f"{key}.{field}: 숫자 또는 문자열 필요")
+                raise request_guard.PublicError(f"{key}.{field}: 숫자 또는 문자열 필요")
     for key in ("deposit10k", "key", "isDemo", "asOf", "feedbackCount"):
         if not isinstance(inp.get(key), scalar):
-            raise ValueError(f"{key}: 숫자 또는 문자열 필요")
+            raise request_guard.PublicError(f"{key}: 숫자 또는 문자열 필요")
     if "history" in inp and not isinstance(inp["history"], (list, type(None))):
-        raise ValueError("history: 배열 필요")
+        raise request_guard.PublicError("history: 배열 필요")
     for event in inp.get("history") or []:
         if not isinstance(event, dict) or not all(isinstance(v, scalar) for v in event.values()):
-            raise ValueError("history 항목: {date, kind, title, detail} 객체 필요")
+            raise request_guard.PublicError("history 항목: {date, kind, title, detail} 객체 필요")
     for path in MONEY_FIELDS:
         holder = inp if len(path) == 1 else (inp.get(path[0]) or {})
         value = holder.get(path[-1])
@@ -128,30 +129,30 @@ def validate_input(inp, today: date | None = None) -> dict:
         number = _num(value)
         label = ".".join(path)
         if number is None:
-            raise ValueError(f"{label}: 숫자(만원 단위) 필요")
+            raise request_guard.PublicError(f"{label}: 숫자(만원 단위) 필요")
         if number < 0:
-            raise ValueError(f"{label}: 0 이상 필요")
+            raise request_guard.PublicError(f"{label}: 0 이상 필요")
         if number > MAX_MONEY_10K:
-            raise ValueError(f"{label} 값 과다 · 만원 단위 확인 필요")
+            raise request_guard.PublicError(f"{label} 값 과다 · 만원 단위 확인 필요")
     # 주소만으로 연 리포트는 서류부터 확인할 수 있게 두고, 보증금이 없으면 금액 판정을 보류한다.
     if _num(inp.get("deposit10k")) == 0:
-        raise ValueError("판정에 필요한 값 · 보증금(deposit10k, 만원) 0 초과")
+        raise request_guard.PublicError("판정에 필요한 값 · 보증금(deposit10k, 만원) 0 초과")
     # 판정 기준일은 서버가 정한다. 화면이 과거 asOf를 보내 오래된 등기부를 '최신'으로 만들 수 있었다(Astra-03).
     # 시연용 예외도 두지 않는다. isDemo 문자열 "false"가 참으로 읽혀 과거 기준일이 통과했다(재점검 Astra-03).
     if "asOf" in inp:
         inp = {k: v for k, v in inp.items() if k != "asOf"}
     price = inp.get("price") or {}
     if _num(price.get("value10k")) == 0 and price.get("basis", "market") != "official":
-        raise ValueError("집값(price.value10k): 0 초과 필요")
+        raise request_guard.PublicError("집값(price.value10k): 0 초과 필요")
     for section, key in DATE_FIELDS:
         raw = (inp.get(section) or {}).get(key)
         if raw in (None, ""):
             continue
         parsed = _date(raw)
         if parsed is None:
-            raise ValueError(f"{section}.{key}: YYYY-MM-DD 날짜 필요")
+            raise request_guard.PublicError(f"{section}.{key}: YYYY-MM-DD 날짜 필요")
         if parsed > today:
-            raise ValueError(f"{section}.{key}: 오늘({today.isoformat()}) 보다 늦은 날짜 불가")
+            raise request_guard.PublicError(f"{section}.{key}: 오늘({today.isoformat()}) 보다 늦은 날짜 불가")
     downgraded = []
     source = price.get("source")
     if source is not None and source not in CLIENT_PRICE_SOURCES:

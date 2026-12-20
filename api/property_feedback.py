@@ -17,6 +17,8 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+import request_guard
+
 # ponytail: 단일 JSON 파일 + 프로세스 락. 동시 사용자가 늘면 DB로 옮긴다.
 STORE_PATH = Path(__file__).resolve().parents[1] / "data" / "property_feedback.json"
 CATEGORIES = {
@@ -95,13 +97,13 @@ def add_feedback(key: str, category: str, text: str, role: str) -> dict:
     text = (text or "").strip()
     role = (role or "").strip() or "visitor"
     if not KEY_PATTERN.match(key):
-        raise ValueError("매물 키 오류")
+        raise request_guard.PublicError("매물 키 오류")
     if category not in CATEGORIES:
-        raise ValueError("제보 종류 선택 필요")
+        raise request_guard.PublicError("제보 종류 선택 필요")
     if role not in ROLES:
-        raise ValueError("제보자 구분 오류")
+        raise request_guard.PublicError("제보자 구분 오류")
     if not TEXT_MIN <= len(text) <= TEXT_MAX:
-        raise ValueError(f"제보 내용: {TEXT_MIN}자 이상 {TEXT_MAX}자 이하 입력 필요")
+        raise request_guard.PublicError(f"제보 내용: {TEXT_MIN}자 이상 {TEXT_MAX}자 이하 입력 필요")
     item = {
         "id": uuid.uuid4().hex[:10],
         "category": category,

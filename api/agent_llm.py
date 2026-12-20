@@ -19,6 +19,7 @@ import re
 import sqlite3
 from datetime import date
 
+import request_guard
 from env_loader import load_dotenv
 
 # Haiku 4.5를 쓴다. 공모전 프로토타입이라 비용 상한이 품질보다 먼저다.
@@ -727,13 +728,38 @@ REPORT_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 REPORT_HOUSING_TYPES = {"apartment", "villa", "multi", "officetel"}
 DOC_CONFIRMED, DOC_UNKNOWN = "서류 확인", "미확인"
 
+# 모델에 보내는 입력의 상한. 호출마다 과금되므로 화면이 보낸 이력을 그대로 넘기지 않는다.
+AGENT_HISTORY_MESSAGES = 12
+AGENT_QUESTION_CHARS = 2000
+AGENT_ANSWER_CHARS = 6000
+AGENT_CONTEXT_CHARS = 300
+
+
+def clean_agent_messages(raw) -> list[dict]:
+    """/api/agent-chat의 대화 이력을 검증한다. 최근 것만 남기고, 글자가 아닌 내용은 ValueError."""
+    if not isinstance(raw, list) or not raw:
+        raise request_guard.PublicError("messages 배열 필요")
+    messages = []
+    for item in raw[-AGENT_HISTORY_MESSAGES:]:
+        if (not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}
+                or not isinstance(item.get("content"), str) or not item["content"].strip()):
+            raise request_guard.PublicError("messages 형식 오류 · role(user/assistant)과 글자 content 필요")
+        if item["role"] == "user" and len(item["content"]) > AGENT_QUESTION_CHARS:
+            raise request_guard.PublicError(f"질문은 {AGENT_QUESTION_CHARS:,}자 이내로 입력 필요")
+        messages.append({"role": item["role"], "content": item["content"][:AGENT_ANSWER_CHARS]})
+    while messages and messages[0]["role"] != "user":  # 잘린 이력이 답변으로 시작하면 모델 API가 거절한다
+        messages.pop(0)
+    if not messages or messages[-1]["role"] != "user":
+        raise request_guard.PublicError("마지막 메시지는 사용자 질문이어야 합니다")
+    return messages
+
 
 def clean_report_state(raw) -> dict | None:
     """/api/agent-chat의 reportState를 검증한다. 형식이 어긋난 칸은 버리고, 객체가 아니면 ValueError."""
     if raw is None:
         return None
     if not isinstance(raw, dict):
-        raise ValueError("reportState는 객체여야 합니다.")
+        raise request_guard.PublicError("reportState는 객체여야 합니다.")
     address = raw.get("address")
     if not isinstance(address, str) or not 4 <= len(address.strip()) <= 220 or any(ord(c) < 32 for c in address):
         return None
@@ -785,9 +811,9 @@ def _registry_status(state: dict) -> dict:
     source = "제공기관 등기 열람본" if values.get("source") == "hyphen" else "올린 등기부 PDF (형식 대조, 진위 미확인)"
     age = (date.today() - date.fromisoformat(issued)).days if _iso_date(issued) else None
     if age is None or age > REGISTRY_FRESH_DAYS:
-        # jeonse_verdict와 같은 기준: 30일 넘은 열람본의 근저당은 쓰지 않는다.
+        # jeonse_verdict와 같은 기준: 30일 넘은 열람본의 근저당과 갑구 권리는 쓰지 않는다.
         return _doc_item(item, DOC_UNKNOWN, f"열람일이 최근 {REGISTRY_FRESH_DAYS}일 이내가 아니라 다시 열람해야 합니다.",
-                         issued or None, source=source, rights=_rights_rows(values))
+                         issued or None, source=source, rights=_rights_rows())
     return _doc_item(item, DOC_CONFIRMED, basis_date=issued, basisLabel="등기부 열람일", source=source,
                      rights=_rights_rows(values), amount10k=values["mortgageMax10k"], amountLabel=money(values["mortgageMax10k"]))
 

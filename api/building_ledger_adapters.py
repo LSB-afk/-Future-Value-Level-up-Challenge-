@@ -20,6 +20,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Any
 
+import request_guard
 from env_loader import load_dotenv
 
 load_dotenv()
@@ -100,6 +101,9 @@ def building_ledger(sgg: str, umd: str, bonbun: str, bubun: str) -> dict[str, An
         hit = _CACHE.get(cache_key)
     if hit and time.time() - hit[0] < CACHE_SECONDS:
         return hit[1]
+    if request_guard.within_daily_budget("building", request_guard.BUILDING_DAILY_CALLS):
+        return {**base, "mode": "error", "error": "오늘 건축물대장 조회 한도 소진", "use": "unknown",
+                "violation": "unknown", "violationNote": VIOLATION_NOTE}
     params = {"serviceKey": _key(), "sigunguCd": sgg, "bjdongCd": umd, "platGbCd": "0",
               "bun": cache_key[2], "ji": cache_key[3], "numOfRows": "100", "pageNo": "1"}
     try:
@@ -108,7 +112,7 @@ def building_ledger(sgg: str, umd: str, bonbun: str, bubun: str) -> dict[str, An
         with opener.open(request, timeout=TIMEOUT) as response:  # noqa: S310 - official public API endpoint.
             root = ET.fromstring(response.read())
     except Exception as exc:  # noqa: BLE001 - live adapter must not break prototype.
-        return _remember_error(cache_key, {**base, "mode": "error", "error": str(exc), "use": "unknown",
+        return _remember_error(cache_key, {**base, "mode": "error", "error": request_guard.upstream_error(exc), "use": "unknown",
                                            "violation": "unknown", "violationNote": VIOLATION_NOTE})
     code = (root.findtext(".//resultCode") or "").strip()
     if code and code not in {"00", "000"}:

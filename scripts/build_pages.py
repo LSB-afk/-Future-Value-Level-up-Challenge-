@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
 API = ROOT / "api"
 SITE = ROOT / "site"
+PUBLISHED_SUFFIXES = {".html", ".css", ".js", ".json", ".svg", ".png", ".jpg", ".jpeg", ".ico", ".webp", ".woff2"}
 
 ENTRY_MODULE = "static_dispatcher"
 DATA_FILES = ["areas.actual.json", "apartments.seoul.snapshot.json", "apartment-coordinate-fixes.json"]
@@ -96,9 +97,18 @@ def check_imports(out: Path) -> None:
     assert result.returncode == 0, f"built site cannot import {ENTRY_MODULE}:\n{result.stderr[-2000:]}"
 
 
+def not_published(folder: str, names: list[str]) -> set[str]:
+    """공개 사이트에 싣지 않을 이름. 서버(api/movevalue_api.py의 _STATIC_TYPES)가 내보내는 종류의 파일만 싣는다.
+
+    숨김 파일·폴더(도구가 app/ 안에 남긴 .omc 같은 로컬 상태)와 메모·백업 파일은 빠진다."""
+    return {name for name in names
+            if name.startswith(".") or name in {"index.html", "static-api.js"} or Path(folder, name).is_symlink()
+            or (Path(folder, name).is_file() and Path(name).suffix not in PUBLISHED_SUFFIXES)}
+
+
 def assemble(out: Path) -> list[str]:
     py_files = python_modules()
-    shutil.copytree(APP, out, ignore=shutil.ignore_patterns("index.html", "static-api.js"))
+    shutil.copytree(APP, out, ignore=not_published)
     shim = build_shim(py_files)
     (out / "static-api.js").write_text(shim, encoding="utf-8")
 
