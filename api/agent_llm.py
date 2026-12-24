@@ -84,7 +84,7 @@ SYSTEM_PROMPT = """당신은 국토교통 데이터 기반 주거 매칭 서비�
 - 판정 등급 '주의'는 주의 신호가 있거나, 핵심 서류가 모자라 판단을 보류했다는 뜻입니다. 서류 미확인으로 '주의'가 나온 경우 위험 신호가 없다는 이유로 안전하다거나 문제없다고 말하지 마세요.
 - jeonse_safeguard의 headroom(근저당 여유 금액)은 실제 근저당 금액이 아닙니다. 실제 근저당은 사용자가 등기부를 보고 알려줘야 압니다.
 - 사용자가 보증금·근저당·선순위 보증금 금액을 말하면 반드시 jeonse_verdict_check로 계산하고, 도구가 준 비율과 등급을 그대로 쓰세요. 직접 계산하지 마세요.
-- 집값 대비 빚 계산이 보류됐으면 원인과 확인할 서류를 안내하세요. 전세가율을 LTV로 사용하지 마세요.
+- 집값 대비 빚 계산이 보류됐으면 원인과 확인할 서류를 안내하세요. 전세가율과 보증금·선순위채권 비율을 은행 대출 LTV로 설명하지 마세요.
 - 소액임차인·최우선변제·보증금 돌려받는 순서를 물으면 deposit_priority로 계산하세요.
 - 신탁등기·압류·경매·임차권등기, 등기부 소유자와 계약 상대가 다른 경우는 위험 신호입니다. 확인이 끝나기 전에는 계약금을 보내지 말라고 안내하세요.
 - 사용자가 말한 내용과 서류(등기부·건축물대장·열람 결과)가 다르면 서류를 우선하고, 어긋난다는 사실을 짚으세요.
@@ -624,7 +624,7 @@ def tool_jeonse_verdict_check(
             "trust": tri(trust), "seizure": tri(seizure), "auction": tri(auction),
             "leaseRegistration": tri(lease_registration), "ownerMatches": tri(owner_matches),
         },
-        "landlord": {"source": "input", "priorDeposits10k": parse_money_10k(prior_deposits),
+        "landlord": {"source": "input", "priorDeposits10k": 0 if tri(prior_deposits) == "no" else parse_money_10k(prior_deposits),
                      "taxArrears": tri(tax_arrears), "guaranteeEligible": tri(guarantee_eligible)},
         "building": {"source": "input"},
     }
@@ -650,10 +650,10 @@ def tool_jeonse_verdict_check(
             label = "추정 전세가율" if ltv["priceSource"] == "estimate" else "전세가율"
             summary["rentToMarket"] = f"{label} {ltv['rentToMarketPct']}%"
     else:
-        summary["debtRatio"] = f"{ltv['ratioPct']}%"
+        summary["debtRatio"] = ltv["ratioText"]
         summary["formula"] = f"(근저당 {money(ltv['mortgage10k'])} + 선순위 보증금 {money(ltv['prior10k'])} + 내 보증금 {money(ltv['deposit10k'])}) ÷ 집값 {money(ltv['price10k'])}"
         summary["ifPriceDrops"] = f"집값(매매가)이 {ltv['stressDropPct']}% 내리면 {ltv['stressRatioPct']}% (가정 계산, 판정 기준 아님)"
-        summary["lines"] = "70% 주의 시작(FitHome 자체 기준) · 80% 깡통전세 실무 경계(법정 기준 아님) · 90% HUG 보증 한도(HUG 인정가격 기준)"
+        summary["lines"] = ltv["ratioNote"] + " 80%는 주택가격이 20% 하락할 때의 참고선입니다."
     return json.dumps(summary, ensure_ascii=False)
 
 
@@ -899,7 +899,7 @@ TOOL_SCHEMAS = [
                 "deposit": {"type": "string", "description": "내 전세 보증금 (예: '3억')"},
                 "mortgage_max": {"type": "string", "description": "등기부 을구 근저당 채권최고액 합계. 모르면 비움"},
                 "registry_issued_at": {"type": "string", "description": "그 근저당을 본 등기부 열람일 YYYY-MM-DD. 사용자가 말한 경우만, 모르면 비움(없으면 근저당 계산 보류)"},
-                "prior_deposits": {"type": "string", "description": "내 앞 순위 다른 세입자 보증금 합계(다가구). 모르면 비움"},
+                "prior_deposits": {"type": "string", "description": "내 앞 순위 다른 세입자 보증금 합계. 없음이 확인될 때만 0, 모르면 비움. 다가구는 제출 서류 필요"},
                 "house_price": {"type": "string", "description": "사용자가 말한 매매 시세. 모르면 비움"},
                 "apartment_id": {"type": "string", "description": "화면의 단지 id (집값을 단지 시세로 쓸 때)"},
                 "housing_type": {"type": "string", "enum": ["apartment", "villa", "multi", "officetel"], "description": "multi=다가구"},
@@ -933,7 +933,7 @@ TOOL_SCHEMAS = [
                 "fixed_date": {"type": "string", "description": "확정일자 받은 날 YYYY-MM-DD"},
                 "mortgage_max": {"type": "string", "description": "근저당 채권최고액. 등기부에 없으면 '없음', 모르면 비워 두세요"},
                 "mortgage_date": {"type": "string", "description": "근저당 등기일 YYYY-MM-DD"},
-                "prior_deposits": {"type": "string", "description": "내 앞 세입자 보증금 합계(다가구)"},
+                "prior_deposits": {"type": "string", "description": "내 앞 세입자 보증금 합계. 없음이 확인될 때만 0, 모르면 비움"},
                 "tax_arrears": {"type": "string", "description": "임대인 체납 yes/no/unknown"},
             },
             "required": ["deposit"],
@@ -1245,14 +1245,14 @@ if __name__ == "__main__":
                           "10000000": 1000, "10000000.0": 1000}.items():
         assert parse_money_10k(raw) == expected, (raw, parse_money_10k(raw))
     # 사용자 금액으로 판정: 집값 10억에 보증금 3억 + 근저당 6억 = 90% → 주의(90% 초과부터 위험)
-    verdict = json.loads(tool_jeonse_verdict_check("3억", mortgage_max="6억", house_price="10억", registry_issued_at=date.today().isoformat()))
+    verdict = json.loads(tool_jeonse_verdict_check("3억", mortgage_max="6억", prior_deposits="0", house_price="10억", registry_issued_at=date.today().isoformat()))
     assert verdict["debtRatio"].startswith("90.0%") and verdict["grade"] == "주의", verdict
-    verdict = json.loads(tool_jeonse_verdict_check("3억", mortgage_max="7억", house_price="10억", trust="no", registry_issued_at=date.today().isoformat()))
+    verdict = json.loads(tool_jeonse_verdict_check("3억", mortgage_max="7억", prior_deposits="0", house_price="10억", trust="no", registry_issued_at=date.today().isoformat()))
     # 열람일 없는 근저당은 계산하지 않고 이유를 알린다(읽을 수 없는 날짜도 같은 처리)
     for issued in ("", "언젠가", "2099-01-01"):
         held = json.loads(tool_jeonse_verdict_check("3억", mortgage_max="6억", house_price="10억", registry_issued_at=issued))
         assert "debtRatio" not in held and "열람일" in held.get("holdDetail", ""), held
-    assert json.loads(tool_jeonse_verdict_check("3억", mortgage_max="6억", house_price="10억",
+    assert json.loads(tool_jeonse_verdict_check("3억", mortgage_max="6억", prior_deposits="0", house_price="10억",
                                                 registry_issued_at=date.today().strftime("%Y년 %m월 %d일")))["debtRatio"].startswith("90.0%")
     assert verdict["grade"] == "위험", verdict
     verdict = json.loads(tool_jeonse_verdict_check("3억", apartment_id=apartment_id))
@@ -1277,7 +1277,7 @@ if __name__ == "__main__":
     none = json.loads(tool_deposit_priority("6천만", house_price="3억", region="서울", mortgage_max="없음"))
     assert none["smallTenant"]["eligible"] is True, none["smallTenant"]
     facts: dict = {}
-    run_tool_once("jeonse_verdict_check", {"deposit": "5억", "mortgage_max": "3억", "house_price": "50억",
+    run_tool_once("jeonse_verdict_check", {"deposit": "5억", "mortgage_max": "3억", "house_price": "50억", "prior_deposits": "0",
                                            "registry_issued_at": date.today().isoformat()}, set(), facts)
     block = facts_block(facts)
     assert "16.0%" in block and "계산 결과" in block, block
@@ -1294,7 +1294,8 @@ if __name__ == "__main__":
     assert "열람일" in auto.get("jeonse_verdict_check", {}).get("holdDetail", ""), auto
     auto = {}
     auto_facts(f"{date.today().isoformat()}에 열람한 등기부 근저당 3억, 보증금 5억이면 깡통이야?", f"현재 단지 (id: {apartment_id})", auto)
-    assert auto.get("jeonse_verdict_check", {}).get("formula", "").startswith("(근저당 3억원"), auto
+    assert "선순위 보증금 미확인" in auto.get("jeonse_verdict_check", {}).get("pendingReason", ""), auto
+    assert "formula" not in auto["jeonse_verdict_check"], auto
     knowledge = json.loads(tool_search_jeonse_knowledge("신탁등기 수탁자 동의"))
     assert knowledge["results"] and knowledge["results"][0]["sources"], knowledge
 

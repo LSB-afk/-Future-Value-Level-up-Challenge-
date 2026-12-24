@@ -60,11 +60,56 @@ class TierTests(unittest.TestCase):
         labels = {"safe": "안심", "caution": "주의", "danger": "위험"}
         for grade, body in cases.items():
             with self.subTest(grade=grade):
-                report = evaluate(body)
+                report = evaluate(body, confirmed_prior_deposits10k=0)
                 self.assertEqual((report["grade"], report["gradeLabel"]), (grade, labels[grade]))
         unconfirmed = evaluate(typed())
         self.assertEqual((unconfirmed["grade"], unconfirmed["gradeLabel"]), ("caution", "주의"))
         self.assertIn("확인해야", unconfirmed["headline"])
+
+    def test_decision_explains_essential_checks_and_matches_documents(self):
+        report = evaluate(verified(), confirmed_prior_deposits10k=0)
+        self.assertEqual(report["decision"]["rule"], "cleared")
+        self.assertEqual(report["decision"]["essentialTotal"], report["decision"]["essentialVerified"])
+        self.assertEqual(report["reasons"], [])
+        by_id = checks(report)
+        for c in report["checks"]:
+            self.assertEqual(c["needsEvidence"], False, c["id"])
+            if c["core"]:
+                self.assertTrue(c["documentIds"], c["id"])
+        for doc in report["documents"]:
+            for item in doc["items"]:
+                if item["checkId"]:
+                    check = by_id[item["checkId"]]
+                    self.assertIn(doc["id"], check["documentIds"])
+                    self.assertEqual(item["result"], check["result"])
+                    self.assertEqual(item["core"], check["core"])
+        report = evaluate(verified())
+        self.assertEqual(report["decision"]["rule"], "missing_evidence")
+        self.assertTrue(checks(report)["priorDeposits"]["needsEvidence"])
+        self.assertEqual(checks(report)["ltv"]["result"], "unknown")
+        self.assertFalse(any(c["id"] == "feedback" for c in report["reasons"]))
+
+    def test_no_positive_evidence_from_empty_request_log_or_unverified_reports(self):
+        report = evaluate(verified(feedbackCount=40), confirmed_prior_deposits10k=0)
+        self.assertEqual(report["grade"], "safe")
+        self.assertEqual(checks(report)["feedback"]["result"], "unknown")
+        self.assertEqual(checks(report)["requestRefusals"]["result"], "unknown")
+        report = evaluate(verified(requests={"taxCert": "refused"}), confirmed_prior_deposits10k=0)
+        self.assertEqual(report["grade"], "caution")
+        self.assertEqual(report["decision"]["rule"], "caution_signal")
+        self.assertEqual(checks(report)["requestRefusals"]["documentIds"], ["tax"])
+
+    def test_exposure_bands_use_unrounded_values_and_do_not_claim_bank_ltv(self):
+        for amount, grade in ((57999, "safe"), (58000, "caution"), (68000, "caution"),
+                              (78000, "caution"), (78001, "danger")):
+            with self.subTest(amount=amount):
+                body = verified(deposit10k=amount, price={"basis": "market", "value10k": 100000})
+                report = evaluate(body, confirmed_prior_deposits10k=0)
+                self.assertEqual(report["grade"], grade)
+                self.assertEqual(report["depositGuide"]["lines"][0]["fits"], grade == "safe")
+                self.assertNotIn("LTV", checks(report)["ltv"]["label"])
+                self.assertIn("LTV", report["ltv"]["ratioNote"])
+                self.assertIn("선순위 보증금", report["ltv"]["ratioFormula"])
 
     def test_every_check_has_core_and_evidence(self):
         for check in evaluate(typed())["checks"]:
@@ -104,20 +149,20 @@ class TierTests(unittest.TestCase):
         self.assertIn("priceBasis", {g["id"] for g in report["coreGaps"]})
 
     def test_market_comparison_is_auxiliary(self):
-        report = evaluate(verified())
+        report = evaluate(verified(), confirmed_prior_deposits10k=0)
         gap = checks(report)["marketGap"]
         self.assertEqual((gap["result"], gap["core"]), ("unknown", False))
         self.assertEqual(report["grade"], "safe")
-        pricey = evaluate(verified(market={"jeonse10k": 26000, "source": "trade"}))  # 시세보다 15.4% 비쌈
+        pricey = evaluate(verified(market={"jeonse10k": 26000, "source": "trade"}), confirmed_prior_deposits10k=0)  # 시세보다 15.4% 비쌈
         self.assertEqual(checks(pricey)["marketGap"]["result"], "caution")
         self.assertEqual(pricey["grade"], "caution")
 
     def test_apartment_building_items_are_auxiliary_but_villa_items_are_core(self):
         body = verified(building={"source": "input"})
-        self.assertEqual(evaluate(body)["grade"], "safe")
+        self.assertEqual(evaluate(body, confirmed_prior_deposits10k=0)["grade"], "safe")
         villa = verified(property={"housingType": "villa", "address": ADDRESS}, building={"source": "input"})
         villa["price"].update(official10k=60000, officialSource="public")
-        report = evaluate(villa)
+        report = evaluate(villa, confirmed_prior_deposits10k=0)
         by_id = checks(report)
         self.assertTrue(by_id["use"]["core"] and by_id["violation"]["core"] and by_id["hug126"]["core"])
         self.assertEqual(report["grade"], "caution")
@@ -135,7 +180,7 @@ class TierTests(unittest.TestCase):
         villa = verified(property={"housingType": "villa", "address": ADDRESS}, building={"source": "public", "use": "residential", "violation": "no"})
         villa["price"].update(official10k=60000, officialSource="public")
         villa["registry"].update(rightsSource="registryUpload", rightsKeys="trust,seizure,auction,leaseRegistration")
-        report = evaluate(villa)
+        report = evaluate(villa, confirmed_prior_deposits10k=0)
         self.assertEqual(report["grade"], "caution")
         self.assertEqual({g["id"] for g in report["coreGaps"]}, {"violation"})
 
@@ -202,7 +247,7 @@ class RegistryEvidenceTierTests(unittest.TestCase):
         self.assertEqual(info["status"], "applied")
         # 납세증명서 확인은 서버(처리부)가 붙인다.
         inp["landlord"] = {**inp["landlord"], "taxArrears": "no", "taxSource": "submitted"}
-        report = evaluate(inp)
+        report = evaluate(inp, confirmed_prior_deposits10k=0)
         by_id = checks(report)
         self.assertEqual(by_id["mortgage"]["evidence"], "document")
         self.assertEqual(by_id["registryFresh"]["evidence"], "document")

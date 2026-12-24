@@ -133,11 +133,14 @@ def is_capital(address: str) -> bool:
 # --- 1. 적정 보증금 ---------------------------------------------------------------
 
 def pending_senior_reason(ltv: dict) -> str:
-    if ltv.get("priorDepositPending"):
-        return PRIOR_PENDING_LABEL
-    if ltv["mortgage10k"] is None:
-        return MORTGAGE_PENDING_LABEL
-    return ""
+    missing = []
+    if ltv.get("priorConflict"):
+        missing.append("선순위 보증금 불일치")
+    elif ltv.get("priorDepositPending") or ltv.get("prior10k") is None:
+        missing.append(PRIOR_PENDING_LABEL)
+    if ltv.get("mortgage10k") is None:
+        missing.append(MORTGAGE_PENDING_LABEL)
+    return " · ".join(missing)
 
 
 def deposit_guide(inp: dict, ltv: dict) -> dict:
@@ -151,21 +154,20 @@ def deposit_guide(inp: dict, ltv: dict) -> dict:
     listing = inp.get("listing") or {}
 
     def cap(pct):
-        return round(price * pct / 100 - senior) if price and senior is not None and deposit is not None else None
+        return max(0, round(price * pct / 100 - senior)) if price and senior is not None and deposit is not None else None
 
     hug = hug_limit(inp, ltv)
     lines = [
         {"id": "safe70", "label": "핏홈 주의선 (70%)", "max10k": cap(70), "note": "집값 대비 보증금·선순위채권 합계 70% 이상 시 주의 표시"},
-        {"id": "gaptong80", "label": "깡통전세 경계 (80%)", "max10k": cap(80), "note": "넘으면 깡통전세로 보는 실무 기준"},
+        {"id": "gaptong80", "label": "가격 하락 참고선 (80%)", "max10k": cap(80), "note": "주택가격이 20% 하락할 경우를 가정한 참고선"},
         {"id": "hug", "label": "HUG 보증금 한도 추정", "max10k": hug["max10k"], "note": hug["basis"]},
     ]
     for line in lines:
         line["fits"] = None if line["max10k"] is None else deposit <= line["max10k"]
     if lines[0]["max10k"] is not None:
-        ratio = ltv.get("ratioPct")
-        if ratio is None:
-            ratio = round((deposit + senior) / price * 100, 1)
-        lines[0]["fits"] = ratio < 70
+        lines[0]["fits"] = (ltv["ratioResult"] == "pass" if ltv.get("ratioResult")
+                            else (deposit + senior) * 100 < price * 70)
+        lines[1]["fits"] = (deposit + senior) * 100 <= price * 80
 
     compare = jeonse or nearby
     gap_pct = round((deposit - compare) / compare * 100, 1) if compare and deposit else None
@@ -173,10 +175,10 @@ def deposit_guide(inp: dict, ltv: dict) -> dict:
         market_note = "시세 비교에 필요한 값 · 계약 보증금"
     elif gap_pct is None:
         market_note = "비교할 전세 시세 없음"
-    elif gap_pct > 10:
-        market_note = f"주변 전세 시세 대비 {gap_pct}% 높음. 시세 초과 전세는 깡통전세로 이어지기 쉬움"
+    elif deposit * 100 > compare * 110:
+        market_note = "주변 전세 시세보다 10% 넘게 높습니다. 유사한 면적과 층, 계약 시점의 실거래를 비교하세요."
     elif gap_pct < -15:
-        market_note = f"주변 전세 시세 대비 {abs(gap_pct)}% 낮음. 지나치게 싼 매물은 권리관계 문제 은폐 사례 있음 · 등기부 확인 필수"
+        market_note = f"주변 전세 시세 대비 {abs(gap_pct)}% 낮음. 면적과 계약 조건, 등기부 권리관계를 비교하세요."
     else:
         market_note = "주변 전세 시세와 유사한 수준"
 
@@ -234,7 +236,7 @@ def hug_limit(inp: dict, ltv: dict) -> dict:
     if ltv["deposit10k"] is None:
         return {"max10k": None, "basis": DEPOSIT_MISSING_LABEL, "regionCap10k": region_cap, "base10k": base}
     senior = ltv["mortgage10k"] + ltv["prior10k"]
-    return {"max10k": round(min(base * HUG_RATIO - senior, region_cap)), "basis": basis, "regionCap10k": region_cap,
+    return {"max10k": max(0, round(min(base * HUG_RATIO - senior, region_cap))), "basis": basis, "regionCap10k": region_cap,
             "base10k": base}
 
 
@@ -252,6 +254,10 @@ def repayment(inp: dict, ltv: dict) -> dict:
         return {"available": False, "note": "경매 배당 추정에 필요한 값 · 계약 보증금"}
     if not price:
         return {"available": False, "note": "경매 배당 추정에 필요한 값 · 집값"}
+
+    if (inp.get("landlord") or {}).get("taxArrears") != "no":
+        return {"available": False, "isOptimistic": True, "unknown": ["임대인 체납 세금"],
+                "note": "체납 여부나 우선하는 세액을 알 수 없어 보증금 회수액 계산을 보류합니다."}
 
     auction = inp.get("auction") or {}
     region = region_of(prop.get("address"))
@@ -279,24 +285,15 @@ def repayment(inp: dict, ltv: dict) -> dict:
                           f"{small['label']} 보증금 {money(small['limit10k'])} 이하 → {money(small['priority10k'])}까지 먼저",
                           mine=True)
 
-    tax = (inp.get("landlord") or {}).get("taxArrears")
-    if tax == "yes":
-        steps.append({"label": "임대인 체납 세금 (당해세 등)", "claim10k": None, "paid10k": None,
-                      "note": "금액 미상 → 계산 제외. 내 확정일자보다 먼저 발생한 체납 세금은 내 순서보다 먼저 배당",
-                      "isMine": False, "known": False})
-
     pay("선순위 근저당", ltv["mortgage10k"], "등기부 을구 채권최고액 (내 확정일자보다 먼저 설정된 것)")
     prior = ltv["prior10k"]
     if housing == "multi" or prior:
         pay("선순위 임차보증금", prior, "나보다 먼저 전입·확정일자를 받은 세입자")
     rest = deposit - my_priority
-    pay("내 보증금", rest, "전입신고 + 확정일자를 갖춘 다음 날부터 이 순서", mine=True)
+    pay("내 보증금", rest, "주택 인도·전입신고에 따른 대항력과 확정일자를 모두 갖춘 경우를 가정", mine=True)
 
     recovered = sum(s["paid10k"] or 0 for s in steps if s["isMine"])
     loss = max(0, round(deposit - recovered))
-    unknown = [s["label"] for s in steps if not s["known"] and s["claim10k"] is not None]
-    if tax not in {"yes", "no"}:
-        unknown.append("임대인 체납 세금")
     return {
         "available": True,
         "ratePct": rate,
@@ -305,8 +302,8 @@ def repayment(inp: dict, ltv: dict) -> dict:
         "myRecovered10k": round(recovered),
         "myLoss10k": loss,
         "recoveryPct": round(recovered / deposit * 100, 1) if deposit else None,
-        "isOptimistic": bool(unknown) or tax == "yes",
-        "unknown": unknown,
+        "isOptimistic": False,
+        "unknown": [],
         "region": small["label"],
         "basis": [SMALL_TENANT_BASIS, AUCTION_BASIS,
                   "배당 순서: 집행비용 → 최우선변제·최종 3개월 임금 → 당해세 → 확정일자·근저당 설정일 순 (주택임대차보호법 제3조의2·제8조)",
@@ -317,7 +314,7 @@ def repayment(inp: dict, ltv: dict) -> dict:
 # --- 3. 체크리스트 ↔ 서류 -----------------------------------------------------------
 
 DOCUMENTS = [
-    {"id": "registry", "title": "등기사항전부증명서 (등기부등본)", "where": "iros", "cost": "열람 1,100원 · 누구나",
+    {"id": "registry", "title": "등기사항전부증명서 (등기부등본)", "where": "iros", "cost": "유료 열람 · 누구나",
      "consent": False, "request": "registryLatest", "items": [
          ("ownerMatches", "소유자가 계약 상대와 같은지", "갑구 › 소유자 성명"),
          ("trust", "신탁등기가 없는지", "갑구 › '신탁' 기재"),
@@ -334,7 +331,9 @@ DOCUMENTS = [
          (None, "계약서 동·호수·면적과 같은지", "전유부 › 호명칭·면적")]},
     {"id": "price", "title": "공시가격 · 실거래가", "where": "realtyprice", "cost": "무료",
      "consent": False, "request": None, "extraLink": "rtmolit", "items": [
-         ("hug126", "보증금과 선순위채권을 더해 공시가격의 126% 이하인지", "공동주택·개별주택 공시가격"),
+         ("priceBasis", "비슷한 면적·시점의 실거래가 또는 해당 주택 공시가격인지", "실거래가 공개시스템의 면적·거래일 또는 공시가격의 동·호수"),
+         ("ltv", "주택가격 대비 보증금과 선순위채권 합계", "주택가격과 등기부 을구, 확정일자 부여현황 대조"),
+         ("hug126", "공시가격 환산 시 보증금과 선순위채권 합계가 공시가격의 126% 이하인지", "공동주택·개별주택 공시가격"),
          ("marketGap", "보증금이 주변 전세 시세와 비슷한지", "실거래가 공개시스템 › 전월세")]},
     {"id": "fixedDate", "title": "확정일자 부여현황", "where": "iros", "cost": "임대인 동의 필요",
      "consent": True, "request": "fixedDate", "items": [
@@ -374,10 +373,15 @@ def documents(checks_by_id: dict, requests: list[dict]) -> list[dict]:
                 "text": text,
                 "where": where,
                 "checkId": check_id,
+                "core": bool(check and check["core"]),
+                "needsEvidence": bool(check and check["needsEvidence"]),
                 "result": check["result"] if check else None,
                 "value": check["value"] if check else None,
             })
-        results = [i["result"] for i in items if i["result"]]
+        # 서버 판정이 없는 대조 항목이나 근거 없는 입력을 서류 확인 완료로 표시하지 않는다.
+        results = [i["result"] or "unknown" for i in items]
+        if any(i["needsEvidence"] for i in items):
+            results.append("unknown")
         status = ("danger" if "danger" in results else "caution" if "caution" in results
                   else "unknown" if "unknown" in results or not results else "pass")
         links = [link(doc["where"])] if doc["where"] else []
@@ -399,7 +403,7 @@ def guarantees(inp: dict, ltv: dict, checks_by_id: dict) -> dict:
     hug = hug_limit(inp, ltv)
     blockers, unknowns = [], []
     if ltv.get("priorDepositPending"):
-        unknowns.append("선순위 보증금")
+        unknowns.append("선순위 보증금 불일치" if ltv.get("priorConflict") else "선순위 보증금")
     if deposit is None:
         unknowns.append("계약 보증금")
     if hug["base10k"] is None:
@@ -414,6 +418,8 @@ def guarantees(inp: dict, ltv: dict, checks_by_id: dict) -> dict:
         limit = HUG_SENIOR_LIMIT["multi" if housing == "multi" else "default"]
         if hug["max10k"] is None and (deposit or 0) + senior > hug["base10k"] * HUG_RATIO:
             blockers.append("확인된 보증금·근저당만으로 보증 한도 초과")
+        if housing == "multi" and (ltv["mortgage10k"] or 0) > hug["base10k"] * HUG_SENIOR_LIMIT["default"]:
+            blockers.append("선순위 담보채권이 주택가격의 60% 초과")
         if senior > hug["base10k"] * limit:
             blockers.append(f"선순위채권이 주택가격의 {round(limit * 100)}% 초과")
     for check_id, label in (("trust", "신탁등기"), ("seizure", "압류·가압류"), ("auction", "경매"),
@@ -427,18 +433,20 @@ def guarantees(inp: dict, ltv: dict, checks_by_id: dict) -> dict:
             unknowns.append(label)
     if checks_by_id["mortgage"]["result"] == "unknown":
         unknowns.append("근저당")
+    if any(c.get("needsEvidence") for c in checks_by_id.values()):
+        unknowns.append("필수 근거 서류")
     status = "unlikely" if blockers else "check" if unknowns else "likely"
-    status_label = {"likely": "가입 가능성 높음", "check": "확인 후 판단", "unlikely": "가입 어려움"}[status]
+    status_label = {"likely": "검토 범위 내 충족 · 기관 심사 필요", "check": "확인 후 판단", "unlikely": "가입 제한 사유 점검"}[status]
 
     products = [
         {"id": "hug", "name": "HUG 전세보증금반환보증", "status": status, "statusLabel": status_label,
-         "summary": (f"보증금 한도 {money(hug['regionCap10k'])}, (보증금 + 선순위) ≤ 주택가격 90%, 선순위 ≤ 60% · "
-                     "계약기간 절반 전까지 가입 · 2026.10.30부터 이사 전 사전한도심사"),
+         "summary": (f"지역별 보증금 한도 {money(hug['regionCap10k'])}. 보증금과 선순위채권 합계는 HUG 인정 주택가격의 90% 이내. "
+                     "선순위 담보채권 한도와 주택 유형별 추가 조건은 공사에서 확인하세요."),
          "link": link("khugGuarantee")},
-        {"id": "hf", "name": "HF 전세지킴보증", "status": "check", "statusLabel": "HF 대출 이용자만",
-         "summary": "HF 전세자금보증 대출 이용자만 가입 가능. 보증료 연 0.04~0.18%", "link": link("hf")},
+        {"id": "hf", "name": "HF 전세지킴보증", "status": "check", "statusLabel": "상품 조건 확인",
+         "summary": "전세자금보증 이용 요건과 신청 기한을 확인하세요.", "link": link("hf")},
         {"id": "sgi", "name": "SGI서울보증 전세금보장신용보험", "status": "check", "statusLabel": "상품 조건 확인",
-         "summary": "공시가격 130%를 주택가격으로 인정, 신규 가입은 부채비율 90% 이하. 위반건축물은 불가(아파트 제외).", "link": link("sgi")},
+         "summary": "주택 유형별 가입 조건과 보험료를 확인하세요.", "link": link("sgi")},
     ]
     center = inp.get("center") or {}
     programs = [
@@ -519,13 +527,15 @@ def market_gap_check(inp: dict, deposit10k: float | None) -> tuple[str, str]:
     if not compare or not deposit10k:
         return "unknown", "비교할 시세 없음"
     gap = round((deposit10k - compare) / compare * 100, 1)
-    return ("caution" if gap > 10 else "pass"), f"시세 {money(compare)} 대비 {gap:+}%"
+    over = deposit10k * 100 > compare * 110
+    gap_label = "10% 초과" if gap == 10 and over else f"{gap:+}%"
+    return ("caution" if over else "pass"), f"시세 {money(compare)} 대비 {gap_label}"
 
 
 if __name__ == "__main__":
     ltv = {"deposit10k": 30000, "price10k": 40000, "mortgage10k": 8000, "prior10k": 0}
     inp = {"property": {"housingType": "villa", "address": "서울특별시 강서구 화곡동"},
-           "price": {"official10k": 25000}, "market": {"jeonse10k": 26000}}
+           "price": {"official10k": 25000}, "market": {"jeonse10k": 26000}, "landlord": {"taxArrears": "no"}}
     g = deposit_guide(inp, ltv)
     assert g["lines"][0]["max10k"] == 20000 and g["lines"][0]["fits"] is False  # 4억×70% − 0.8억
     assert g["lines"][2]["max10k"] == 23500  # min(2.5억×1.4×0.9 − 0.8억, 7억)

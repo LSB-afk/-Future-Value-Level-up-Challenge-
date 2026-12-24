@@ -1,18 +1,14 @@
 """전세 안심 판정 엔진.
 
 입력(집 정보, 등기부 값, 임대인 정보, 확인 요청 상태)을 받아 등급과 근거를 돌려준다.
-K Car 진단 대시보드처럼 항목마다 "기준 · 이 집 값 · 결과 · 출처"를 남겨서,
-등급이 어떤 근거로 나왔는지 화면에서 그대로 보여줄 수 있게 한다.
+확인한 사실, 미확인 사항, 근거 수준과 대조할 서류를 항목별로 돌려준다.
+위험 신호가 있으면 위험, 주의 신호나 필수 근거 공백이 있으면 주의, 그밖에는 안심이다.
+사용자 진행률과 미검증 제보는 등급에 반영하지 않는다.
 
-등급은 3단계다: 위험(위험 항목 1개 이상) > 주의(주의 항목 1개 이상, 또는 핵심 항목 중 미확인이거나
-직접 입력만 있는 항목 1개 이상) > 안심. 핵심 항목이 서류로 확인되지 않으면 안심에 이르지 못한다. 각 항목에는 핵심 여부(core)와 근거 수준(evidence: 서류 확인·원문 대조 입력·
-직접 입력·미확인)을 단다. 서버가 확인한 값만 '서류 확인'이다.
-
-다가구의 선순위 보증금은 제출 서류에서 확인한 합계만 사용한다. 미확인이면 금액 판정을 보류한다.
-기준선 근거:
-- 70%: 주의 시작 (FitHome 자체 기준, 공식 기준 아님)
-- 80%: 깡통전세 실무 경계 (법정 기준 아님)
-- 90%: HUG 전세보증 한도 (보증금 + 선순위채권 ≤ HUG 인정 주택가격 × 90%). 입력한 집값과 HUG 인정가격은 다를 수 있다.
+개별 등기라도 선순위 금액 공란은 0으로 보지 않는다. 다가구는 제출 서류에서 확인한 합계만 쓴다.
+보증금과 선순위채권을 합한 비율은 은행 대출 LTV가 아니다. 핏홈 내부 경계는 다음과 같다.
+- 70% 이상 주의, 80%는 집값 하락 여력을 읽기 위한 참고선, 90% 초과 위험.
+- HUG는 자체 인정 주택가격과 별도 가입 요건을 적용한다. 핏홈 등급은 가입 판정이 아니다.
 - 공시가격 × 140%: HUG가 공시가격 환산액을 먼저 쓰는 주택(연립·다세대·다가구 등)의 주택가격 산정 방식.
   이때 (보증금 + 선순위채권) 상한이 공시가격의 126%가 된다. 아파트·오피스텔은 시세가 먼저다.
 """
@@ -27,12 +23,13 @@ from jeonse_guide import (
     documents, guarantees, market_gap_check, pending_senior_reason, repayment,
 )
 
+RATIO_LABEL = "보증금·선순위채권 비율"
+RATIO_FORMULA = "(내 보증금 + 근저당 채권최고액 + 선순위 보증금) ÷ 주택가격 × 100"
+RATIO_NOTE = "금융기관의 대출 LTV와 다릅니다. 핏홈 기준은 70% 이상 주의, 90% 초과 위험입니다."
 LINES = [
-    # 70%는 공식 기준을 찾지 못한 FitHome 자체 주의선이다(전체 QA Sol V01).
-    {"pct": 70, "label": "주의 시작", "basis": "FitHome 자체 기준(공식 기준 아님)"},
-    {"pct": 80, "label": "깡통전세 경계", "basis": "실무 기준(법정 기준 아님)"},
-    # HUG 한도는 HUG 인정 주택가격 기준이라, 입력한 집값으로 그린 이 선을 'HUG 한도'라고 단정하지 않는다(최종 재점검 Sol V06).
-    {"pct": 90, "label": "90% 선", "basis": "HUG 반환보증 한도는 HUG 인정가격 × 90% − 선순위채권 (입력한 집값과 다를 수 있음)"},
+    {"pct": 70, "label": "주의 시작", "basis": "핏홈 자체 기준. 70%부터 가격 하락 시 보증금 회수 여력을 다시 점검합니다."},
+    {"pct": 80, "label": "참고선", "basis": "집값이 20% 떨어지면 채권과 보증금 합계가 집값에 도달하는 지점입니다."},
+    {"pct": 90, "label": "초과 시 위험", "basis": "핏홈 자체 기준. HUG는 별도로 인정한 주택가격과 가입 요건을 적용합니다."},
 ]
 OFFICIAL_TO_PRICE = 1.4  # HUG 공시가격 환산 방식(연립·다세대 등): 주택가격 = 공시가격 × 140%
 HUG_DEPOSIT_CAP = 1.26  # 140% × 90%. (보증금 + 선순위채권) 기준이며 공시가격 환산 주택에만 맞다
@@ -55,13 +52,13 @@ SOURCE_LABELS = {
     "request": "확인 요청",
     "none": "미확인",
 }
-AREA_LABELS = {"rights": "권리관계", "ratio": "가격·비율", "landlord": "임대인", "building": "건물", "reports": "제보"}
+AREA_LABELS = {"rights": "권리관계", "ratio": "보증금과 집값", "landlord": "선순위·체납·보증", "building": "건축물대장", "reports": "미검증 제보"}
 # 근거 수준: 서버가 확인한 값만 '서류 확인'이다. 핵심 항목이 모두 통과하고 이 두 수준일 때만 '안심'을 준다.
 EVIDENCE_LABELS = {"document": "서류 확인", "reviewed": "원문 대조 입력", "input": "직접 입력", "none": "미확인"}
 EVIDENCE_RANK = {"none": 0, "input": 1, "reviewed": 2, "document": 3}
 SERVER_REGISTRY_SOURCES = {"registry", "registryUpload"}  # evidence_store.apply_registry가 붙이는 출처
 CORE_CHECKS = {"trust", "seizure", "auction", "leaseRegistration", "ownerMatches", "recentOwnership", "registryFresh",
-               "mortgage", "ltv", "priceBasis", "taxArrears"}
+               "mortgage", "ltv", "priceBasis", "priorDeposits", "taxArrears"}
 GRADE_LABELS = {"safe": "안심", "caution": "주의", "danger": "위험"}
 REQUEST_STATUS_LABELS = {
     "none": "요청 전",
@@ -290,16 +287,25 @@ def ltv_block(inp: dict, *, confirmed_prior_deposits10k=None, today: date | None
             mortgage, mortgage_hold = None, "등기부 열람일 없음 → 근저당 금액 미반영. 열람일 입력 필요"
         elif not 0 <= (today - issued).days <= REGISTRY_FRESH_DAYS:
             mortgage, mortgage_hold = None, f"열람 후 {REGISTRY_FRESH_DAYS}일 초과 등기부 → 근저당 금액 미반영"
-    if housing == "multi":
-        # Only the caller that resolves submitted evidence can provide this value.
-        prior = _amount(confirmed_prior_deposits10k)
-    else:
-        prior_value = landlord.get("priorDeposits10k")
-        prior = 0.0 if prior_value in (None, "") else _amount(prior_value)
-    pending = prior is None
+    # 선순위가 없다는 확인(0)과 미입력은 다르다. 다가구의 직접 입력은 사용하지 않는다.
+    confirmed = _amount(confirmed_prior_deposits10k)
+    typed = None if housing == "multi" else _amount(landlord.get("priorDeposits10k"))
+    conflict = confirmed is not None and typed is not None and confirmed != typed
+    # 값이 다르면 추정을 보류하되, 둘 중 큰 금액의 위험 신호는 유지한다.
+    prior = max(confirmed, typed) if conflict else confirmed if confirmed is not None else typed
+    pending = prior is None or conflict
     debt = None if pending or mortgage is None or deposit is None else mortgage + prior + deposit
     can_price = bool(price) and debt is not None
-    ratio = round(debt / price * 100, 1) if can_price else None
+    # 금액 기준으로 먼저 판정한다. 90.001%를 소수 첫째 자리에서 90.0%로 낮춰 판단하지 않는다.
+    ratio_result, ratio, ratio_text = "unknown", None, ""
+    if can_price:
+        ratio_result = "pass" if debt * 100 < price * 70 else "danger" if debt * 100 > price * 90 else "caution"
+        ratio = round(debt / price * 100, 1)
+        ratio_text = f"{ratio}%"
+        if ratio == 70 and ratio_result == "pass":
+            ratio_text = "70% 미만"
+        elif ratio == 90 and ratio_result == "danger":
+            ratio_text = "90% 초과"
     stress = round(debt / (price * (1 - STRESS_DROP)) * 100, 1) if can_price else None
     headroom = {
         str(line["pct"]): (round(price * line["pct"] / 100 - debt) if can_price else None) for line in LINES
@@ -314,10 +320,17 @@ def ltv_block(inp: dict, *, confirmed_prior_deposits10k=None, today: date | None
         "mortgageHoldReason": mortgage_hold,
         "rentToMarketPct": rent_ratio,
         "prior10k": prior,
+        "priorConflict": conflict,
+        "priorConfirmed": confirmed is not None and not conflict,
         "priorDepositPending": pending,
         "deposit10k": deposit,
         "debt10k": round(debt) if debt is not None else None,
         "ratioPct": ratio,
+        "ratioLabel": RATIO_LABEL,
+        "ratioFormula": RATIO_FORMULA,
+        "ratioNote": RATIO_NOTE,
+        "ratioResult": ratio_result,
+        "ratioText": ratio_text,
         "stressDropPct": int(STRESS_DROP * 100),
         "stressRatioPct": stress,
         "isLowerBound": mortgage is None or pending,
@@ -334,7 +347,7 @@ def build_checks(inp: dict, ltv: dict, today: date) -> list[dict]:
     building = inp.get("building") or {}
     price = inp.get("price") or {}
     requests = inp.get("requests") or {}
-    reg_source = registry.get("source") or "registry"
+    reg_source = registry.get("source") or "input"
     land_source = landlord.get("source") or "input"
     bld_source = building.get("source") or "input"
     checks: list[dict] = []
@@ -350,11 +363,11 @@ def build_checks(inp: dict, ltv: dict, today: date) -> list[dict]:
         return registry["rightsSource"] if key in server_rights_keys(registry) else reg_source
 
     tri_check("rights", "trust", "신탁등기", "갑구에 신탁등기가 없을 것", "danger", rights_source("trust"),
-              "신탁 주택은 소유권이 신탁회사에 있어 임대인과의 계약 무효 가능")
+              "신탁원부에서 임대 권한과 수탁자 동의 여부를 확인하세요.")
     tri_check("rights", "seizure", "압류·가압류", "갑구에 압류·가압류가 없을 것", "danger", rights_source("seizure"))
     tri_check("rights", "auction", "경매개시결정", "경매개시결정 기록이 없을 것", "danger", rights_source("auction"))
     tri_check("rights", "leaseRegistration", "임차권등기", "을구에 임차권등기가 없을 것", "danger",
-              rights_source("leaseRegistration"), "앞선 세입자 보증금 미반환 흔적")
+              rights_source("leaseRegistration"), "이전 임차인의 보증금 반환 여부와 등기 말소 사유를 확인하세요.")
 
     owner = _tri(registry.get("ownerMatches"))
     checks.append(_check(
@@ -368,29 +381,29 @@ def build_checks(inp: dict, ltv: dict, today: date) -> list[dict]:
     changed = _date(registry.get("lastOwnershipChange"))
     if changed is None:
         checks.append(_check("rights", "recentOwnership", "최근 소유권 이전",
-                             f"계약 전 {RECENT_OWNERSHIP_DAYS}일 안에 소유자가 바뀌지 않았을 것",
+                             f"최근 {RECENT_OWNERSHIP_DAYS}일 내 소유권 변동 확인(핏홈 기준)",
                              "미확인", "unknown", "none"))
     else:
         days = (today - changed).days
         recent = 0 <= days <= RECENT_OWNERSHIP_DAYS
         checks.append(_check(
             "rights", "recentOwnership", "최근 소유권 이전",
-            f"계약 전 {RECENT_OWNERSHIP_DAYS}일 안에 소유자가 바뀌지 않았을 것",
+            f"최근 {RECENT_OWNERSHIP_DAYS}일 내 소유권 변동 확인(핏홈 기준)",
             f"{changed.isoformat()} ({days}일 전)", "caution" if recent else "pass", reg_source,
-            "신규 집주인의 즉시 전세 임대는 '바지 임대인' 수법과 유사" if recent else "",
+            "계약 전 매매 동시 진행 여부와 새 소유자의 임대 권한을 확인하세요." if recent else "",
         ))
 
     issued = _date(registry.get("issuedAt"))
     if issued is None:
-        checks.append(_check("rights", "registryFresh", "등기부 열람일", f"열람 후 {REGISTRY_FRESH_DAYS}일 이내일 것",
+        checks.append(_check("rights", "registryFresh", "등기부 열람일", f"열람 후 {REGISTRY_FRESH_DAYS}일 이내인지 확인(핏홈 기준)",
                              "열람일 확인 필요" if registry.get("issuedAt") else "미열람", "unknown", "none"))
     else:
         age = (today - issued).days
         checks.append(_check(
-            "rights", "registryFresh", "등기부 열람일", f"열람 후 {REGISTRY_FRESH_DAYS}일 이내일 것",
+            "rights", "registryFresh", "등기부 열람일", f"열람 후 {REGISTRY_FRESH_DAYS}일 이내인지 확인(핏홈 기준)",
             f"{issued.isoformat()} ({age}일 전)" if age >= 0 else f"{issued.isoformat()} (미래 날짜)",
             "pass" if 0 <= age <= REGISTRY_FRESH_DAYS else "caution", registry.get("dateSource") or reg_source,
-            "근저당은 수시 신규 설정 가능 → 계약 직전·잔금 직전 재열람 필요",
+            "계약 직전과 잔금 지급 직전에 새 등기 내역을 확인하세요.",
         ))
 
     # 가격·비율
@@ -402,20 +415,18 @@ def build_checks(inp: dict, ltv: dict, today: date) -> list[dict]:
         known_debt = (deposit or 0) + (ltv["mortgage10k"] or 0) + (ltv["prior10k"] or 0)
         already_excessive = price_value and known_debt > price_value * 0.90
         missing = pending_reason or DEPOSIT_MISSING_LABEL
-        checks.append(_check("ratio", "ltv", "집값 대비 빚 비율(LTV)", "근저당·선순위 보증금·계약 보증금 확인 후 계산",
+        checks.append(_check("ratio", "ltv", RATIO_LABEL, "근저당·선순위 보증금·계약 보증금 확인 후 계산",
                              missing, "danger" if already_excessive else "unknown", "none",
-                             "확인된 보증금·근저당만으로 이미 90% 초과" if already_excessive else ""))
+                             "현재 파악한 금액만으로 90% 초과(핏홈 위험 기준)" if already_excessive else RATIO_NOTE))
     elif ratio is None:
-        checks.append(_check("ratio", "ltv", "집값 대비 빚 비율(LTV)", "근저당 + 선순위 보증금 + 내 보증금이 집값의 70% 미만일 것",
+        checks.append(_check("ratio", "ltv", RATIO_LABEL, RATIO_FORMULA,
                              "집값 미입력", "unknown", "none"))
     else:
-        result = "pass" if ratio < 70 else "caution" if ratio <= 90 else "danger"
-        value = f"{ratio}%"
-        checks.append(_check("ratio", "ltv", "집값 대비 빚 비율(LTV)",
-                             "근저당 + 선순위 보증금 + 내 보증금이 집값의 70% 미만일 것",
+        result, value = ltv["ratioResult"], ltv["ratioText"]
+        checks.append(_check("ratio", "ltv", RATIO_LABEL,
+                             RATIO_FORMULA,
                              value, result, ltv["priceSource"],
-                             f"HUG 보증 한도 = HUG 인정 주택가격 × 90% − 선순위채권. 입력 집값과 HUG 인정가격은 상이할 수 있음 · 90% 근처면 HUG 한도 별도 확인 필요. 집값(매매가) {ltv['stressDropPct']}% 하락 시 "
-                             f"{ltv['stressRatioPct']}%(가정 계산)"))
+                             f"{RATIO_NOTE} 집값이 {ltv['stressDropPct']}% 내리면 {ltv['stressRatioPct']}%로 추정됩니다."))
     mortgage = ltv["mortgage10k"]
     checks.append(_check("ratio", "mortgage", "근저당 채권최고액", "등기부 을구의 근저당 합계를 확인할 것",
                          money(mortgage), "pass" if mortgage is not None else "unknown",
@@ -443,24 +454,27 @@ def build_checks(inp: dict, ltv: dict, today: date) -> list[dict]:
             checks.append(_check("ratio", "hug126", "공시가격 대비 보증금", standard, missing, "unknown", "none"))
 
     gap_result, gap_value = market_gap_check(inp, deposit)
-    checks.append(_check("ratio", "marketGap", "시세 대비 보증금", "보증금이 주변 전세 시세보다 10% 넘게 비싸지 않을 것",
+    checks.append(_check("ratio", "marketGap", "시세 대비 보증금", "주변 전세 시세보다 10% 초과 시 주의(핏홈 기준)",
                          gap_value, gap_result, ((inp.get("market") or {}).get("source") or "none") if gap_result != "unknown" else "none",
-                         "시세 초과 전세는 집값 하락 시 즉시 깡통전세" if gap_result == "caution" else ""))
+                         "면적과 층, 계약 시점이 비슷한 전세 실거래와 다시 비교하세요." if gap_result == "caution" else ""))
 
     # 임대인
-    if housing == "multi":
-        prior = ltv["prior10k"]
-        checks.append(_check("landlord", "priorDeposits", "선순위 보증금(다가구)",
-                             "건물 전체에서 내 앞 순위 보증금 합계를 확인할 것",
-                             money(prior), "pass" if prior is not None else "unknown",
-                             "submitted" if prior is not None else "none",
-                             "다가구는 한 등기부를 여러 세대가 공유 → 나보다 먼저 대항요건·확정일자를 갖춘 세대의 보증금이 먼저 배당될 수 있음(소액임차인 최우선변제는 별도)"))
+    prior = ltv["prior10k"]
+    multi = housing == "multi"
+    if ltv["priorConflict"]:
+        prior_note = "제출 서류와 입력한 금액이 다릅니다. 기준일과 해당 호실을 다시 대조하세요."
+    elif multi:
+        prior_note = "다가구는 한 건물의 여러 임차인이 배당에 참여할 수 있어 건물 전체 합계가 필요합니다."
     else:
-        prior_value = landlord.get("priorDeposits10k")
-        prior = ltv["prior10k"]
-        checks.append(_check("landlord", "priorDeposits", "선순위 보증금", "이 호실의 기존 임차인 보증금을 확인할 것",
-                             "해당 없음(개별 등기)" if prior_value in (None, "") else money(prior),
-                             "pass" if prior is not None else "unknown", land_source if prior is not None else "none"))
+        prior_note = "확정일자 부여현황과 전입세대확인서를 대조하고 선순위가 없으면 0을 입력하세요."
+    checks.append(_check(
+        "landlord", "priorDeposits", "선순위 보증금(다가구)" if multi else "선순위 보증금",
+        "건물 전체에서 내 앞 순위 보증금 합계를 확인할 것" if multi else "해당 호실에 앞선 임차보증금이 있는지 확인",
+        "서류·입력 금액 불일치" if ltv["priorConflict"] else money(prior),
+        "caution" if ltv["priorConflict"] else "pass" if prior is not None else "unknown",
+        "submitted" if ltv["priorConfirmed"] else land_source if prior is not None else "none",
+        prior_note,
+    ))
     tax = _tri(landlord.get("taxArrears"))
     checks.append(_check("landlord", "taxArrears", "임대인 세금 체납", "국세·지방세 체납이 없을 것",
                          {"yes": "체납 있음", "no": "체납 없음", "unknown": "미확인"}[tax],
@@ -475,10 +489,12 @@ def build_checks(inp: dict, ltv: dict, today: date) -> list[dict]:
                          {"yes": "pass", "no": "caution", "unknown": "unknown"}[guarantee],
                          land_source if guarantee != "unknown" else "none"))
     refused = [REQUEST_TITLES[k] for k, v in requests.items() if v in {"refused", "noResponse"} and k in REQUEST_TITLES]
-    checks.append(_check("landlord", "requestRefusals", "확인 요청 응답", "요청한 서류를 거절·무응답 없이 받을 것",
-                         ", ".join(refused) + " 거절·무응답" if refused else "거절·무응답 없음",
-                         "caution" if refused else "pass", "request",
-                         "정당한 사유 없는 확인 거부 자체가 위험 신호" if refused else ""))
+    responses = [v for k, v in requests.items() if k in REQUEST_TITLES and v != "none"]
+    received = bool(responses) and all(v == "received" for v in responses)
+    checks.append(_check("landlord", "requestRefusals", "서류 요청 응답", "요청한 서류의 회신 여부",
+                         ", ".join(refused) + " 거절·무응답" if refused else "회신 완료" if received else "회신 대기" if responses else "요청 전",
+                         "caution" if refused else "pass" if received else "unknown", "request",
+                         "미제출 사유와 대체 서류를 확인하세요." if refused else ""))
 
     # 건물
     use = building.get("use") or "unknown"
@@ -501,11 +517,11 @@ def build_checks(inp: dict, ltv: dict, today: date) -> list[dict]:
                          violation_source if violation != "unknown" else "none"))
 
     # 제보
-    reports = int(_num(inp.get("feedbackCount")) or 0)
-    checks.append(_check("reports", "feedback", "미검증 문제 제보", "확인되지 않은 문제 제보가 없을 것",
-                         f"{reports}건" if reports else "없음", "caution" if reports else "pass",
-                         "report" if reports else "input",
-                         "핏홈 확인 전까지 사실 여부 미확정 제보" if reports else ""))
+    reports = max(0, int(_num(inp.get("feedbackCount")) or 0))
+    checks.append(_check("reports", "feedback", "미검증 제보", "확인 가능한 원문과 사실관계 대조",
+                         f"{reports}건" if reports else "등록된 제보 없음", "unknown",
+                         "report" if reports else "none",
+                         "검증되지 않은 제보의 유무와 건수는 등급에 반영하지 않습니다."))
     assign_evidence(inp, ltv, checks)
     return checks
 
@@ -544,7 +560,7 @@ def assign_evidence(inp: dict, ltv: dict, checks: list[dict]) -> None:
         return "document" if key in read_keys else user_checked
     mortgage = "none" if ltv["mortgage10k"] is None else "document" if mortgage_doc else "input"
     price_level = price_evidence(price, ltv)
-    prior = "none" if ltv["prior10k"] is None else "document" if housing == "multi" else "input"
+    prior = "none" if ltv["prior10k"] is None else "document" if ltv["priorConfirmed"] else "input"
     official = price.get("officialSource")
     official_level = "document" if official == "public" else "none" if official in {"estimate", "none"} else "input"
     gap_source = market.get("source")
@@ -552,11 +568,11 @@ def assign_evidence(inp: dict, ltv: dict, checks: list[dict]) -> None:
         **{key: rights(key) for key in ("trust", "seizure", "auction", "leaseRegistration", "ownerMatches", "recentOwnership")},
         "registryFresh": "document" if registry.get("dateSource") in SERVER_REGISTRY_SOURCES else "input",
         "mortgage": mortgage,
-        "ltv": _weakest(mortgage, price_level, *((prior,) if housing == "multi" else ())),
+        "ltv": _weakest(mortgage, price_level, prior),
         "priceBasis": price_level,
-        "hug126": _weakest(official_level, mortgage, *((prior,) if housing == "multi" else ())),
+        "hug126": _weakest(official_level, mortgage, prior),
         "marketGap": "document" if gap_source == "trade" else "none" if gap_source in {None, "estimate", "none"} else "input",
-        "priorDeposits": prior if (housing == "multi" or landlord.get("priorDeposits10k") not in (None, "")) else "none",
+        "priorDeposits": prior,
         "taxArrears": "document" if landlord.get("taxSource") == "submitted" and landlord.get("taxArrears") == "no" else "input",
         "guaranteeEligible": "input",
         "requestRefusals": "input",
@@ -565,18 +581,17 @@ def assign_evidence(inp: dict, ltv: dict, checks: list[dict]) -> None:
         "feedback": "input",
     }
     core = set(CORE_CHECKS)
-    if housing == "multi":
-        core.add("priorDeposits")
     if housing not in {"apartment", "officetel"}:
         core.update({"hug126", "use", "violation"})
     for check_id, check in by_id.items():
         level = "none" if check["result"] == "unknown" else levels.get(check_id, "input")
-        check.update(core=check_id in core, evidence=level, evidenceLabel=EVIDENCE_LABELS[level])
+        check.update(core=check_id in core, evidence=level, evidenceLabel=EVIDENCE_LABELS[level],
+                     needsEvidence=check_id in core and level not in {"document", "reviewed"}, documentIds=[])
 
 
 def core_gaps(checks: list[dict]) -> list[dict]:
     """안심을 막는 핵심 항목: 아직 모르거나, 직접 입력만 있는 항목."""
-    return [c for c in checks if c["core"] and (c["result"] == "unknown" or c["evidence"] not in {"document", "reviewed"})]
+    return [c for c in checks if c["needsEvidence"]]
 
 
 REQUEST_TITLES = {
@@ -615,15 +630,16 @@ def build_requests(inp: dict, checks_by_id: dict) -> list[dict]:
 
     add("fixedDate", "임대인·중개사", "내 앞 순위 세입자 보증금 규모 확인",
         "주택임대차보호법 제3조의7(임대인 정보 제시 의무)",
-        housing == "multi" or checks_by_id["priorDeposits"]["result"] == "unknown")
+        checks_by_id["priorDeposits"]["needsEvidence"])
     add("taxCert", "임대인", "체납 세금의 내 보증금 우선 배당 여부 확인",
         "주택임대차보호법 제3조의7(정보 제시), 국세징수법 제108조·지방세징수법 제5조(납세증명서)",
-        checks_by_id["taxArrears"]["result"] == "unknown")
+        checks_by_id["taxArrears"]["needsEvidence"])
     add("moveIn", "임대인·중개사", "기 전입 세대 유무 확인",
         "주민등록법 제29조의2(전입세대확인서). 계약 전에는 소유자 위임·협조 필요, 계약 후 임차인은 직접 신청 가능", housing == "multi")
-    add("registryLatest", "직접 열람(인터넷등기소, 1,100원)", "그사이 근저당·압류 신규 설정 여부 확인",
+    add("registryLatest", "직접 열람(인터넷등기소)", "그사이 근저당·압류 신규 설정 여부 확인",
         "부동산등기법 제19조(누구나 열람 가능)",
-        checks_by_id["registryFresh"]["result"] in {"unknown", "caution"})
+        checks_by_id["registryFresh"]["result"] == "caution" or checks_by_id["registryFresh"]["needsEvidence"]
+        or checks_by_id["mortgage"]["needsEvidence"])
     add("guarantee", "HUG·중개사", "보증보험 가입 가능해야 보증금 반환 안전판 확보",
         "HUG 전세보증금반환보증 가입 요건", checks_by_id["guaranteeEligible"]["result"] == "unknown")
     add("ownerId", "임대인", "계약 상대의 실제 소유자 여부 확인",
@@ -637,7 +653,7 @@ def build_stages(checks_by_id: dict, ltv: dict) -> list[dict]:
     return [
         {"id": "beforeDeposit", "label": "가계약금 보내기 전", "items": [
             {"id": "registry", "text": "등기부를 직접 열람해 소유자·근저당·신탁·압류 확인"},
-            {"id": "ltv", "text": "집값 대비 빚 비율이 70% 미만인지 확인"},
+            {"id": "ltv", "text": "보증금과 선순위채권 합계가 주택가격의 70% 이상인지 확인(핏홈 주의 기준)"},
             {"id": "requests", "text": "확인 요청 서류(확정일자 부여현황·납세증명서) 받기"},
             # B010: 판결로 확인된 동시진행·명의 이전 구조와 단속에서 드러난 무등록 중개에 대응하는 질문
             {"id": "concurrentSale", "text": "매매와 전세를 동시에 진행하는지, 계약 뒤 소유자가 바뀔 계획이 있는지 묻고 답을 기록하기"},
@@ -707,26 +723,36 @@ def evaluate(inp: dict, today: date | None = None, *, confirmed_prior_deposits10
     by_id = {c["id"]: c for c in checks}
     counts = {k: sum(1 for c in checks if c["result"] == k) for k in ("pass", "caution", "danger", "unknown")}
     gaps = core_gaps(checks)
-    # 위험 > 주의 > 안심. 핵심 항목 미확인·근거 부족은 주의로 본다(서류 없이 안심을 주지 않는다).
-    if counts["danger"]:
-        grade = "danger"
-    elif counts["caution"] or gaps:
-        grade = "caution"
+    # 한 건의 중대 신호를 다른 체크 수로 상쇄하지 않는다. 추가 항목의 미확인은 등급에 영향이 없다.
+    dangers = [c for c in checks if c["result"] == "danger"]
+    cautions = [c for c in checks if c["result"] == "caution"]
+    if dangers:
+        grade, rule = "danger", "danger_signal"
+        headline = f"{dangers[0]['label']} 확인 필요. 계약을 보류하세요."
+    elif cautions:
+        grade, rule = "caution", "caution_signal"
+        headline = f"{cautions[0]['label']} 항목을 계약 전에 다시 확인하세요."
+    elif gaps:
+        grade, rule = "caution", "missing_evidence"
+        headline = f"필수 항목 {len(gaps)}개의 근거를 확인해야 합니다."
+        if ltv["priorDepositPending"] and (inp.get("property") or {}).get("housingType") == "multi":
+            headline = "선순위 보증금 미확인 · 집주인에게 건물 전체 선순위 자료를 요청하세요."
     else:
-        grade = "safe"
-    gaps_only = grade == "caution" and not counts["caution"]
-    order = {"danger": 0, "caution": 1, "unknown": 2, "pass": 3}
-    reasons = [c for c in sorted(checks, key=lambda c: (order[c["result"]], not c["core"])) if c["result"] != "pass"][:3]
-    if gaps_only:
-        reasons = gaps[:3]
+        grade, rule = "safe", "cleared"
+        headline = "확인한 필수 서류 범위에서 위험 신호가 없습니다."
+    reasons = (dangers + cautions + [c for c in gaps if c["result"] not in {"danger", "caution"}])[:3]
+    essential = [c for c in checks if c["core"]]
+    decision = {
+        "rule": rule,
+        "summary": "위험 신호가 하나라도 있으면 위험, 주의 신호가 있거나 필수 근거가 부족하면 주의입니다. 필수 근거를 모두 확인하고 위험·주의 신호가 없을 때만 안심입니다.",
+        "essentialTotal": len(essential),
+        "essentialVerified": len(essential) - len(gaps),
+        "supplementalTotal": len(checks) - len(essential),
+        "dangerIds": [c["id"] for c in dangers],
+        "cautionIds": [c["id"] for c in cautions],
+        "missingEvidenceIds": [c["id"] for c in gaps],
+    }
     unconfirmed = sum(1 for c in gaps if c["evidence"] == "none")
-
-    headline = {
-        "safe": "핵심 항목 서류 확인 범위 내 위험 신호 없음",
-        "caution": (f"핵심 항목 {len(gaps)}개를 서류로 확인해야 판단 가능" if gaps_only
-                    else f"계약 전 점검 필요 주의 항목 {counts['caution']}개"),
-        "danger": f"계약 보류 권고 — {reasons[0]['label'] if reasons else ''}",
-    }[grade]
 
     tags = []
     if unconfirmed:
@@ -734,18 +760,13 @@ def evaluate(inp: dict, today: date | None = None, *, confirmed_prior_deposits10
     if len(gaps) > unconfirmed:
         tags.append(f"핵심 직접 입력 {len(gaps) - unconfirmed}개")
     if ltv["priorDepositPending"]:
-        tags.append(PRIOR_PENDING_LABEL)
-        if gaps_only and (inp.get("property") or {}).get("housingType") == "multi":
-            headline = "선순위 보증금 미확인 · 집주인 제출 서류에서 합계를 확인해야 판단 가능"
+        tags.append("선순위 보증금 불일치" if ltv["priorConflict"] else PRIOR_PENDING_LABEL)
     if ltv["mortgagePending"]:
         tags.append(MORTGAGE_PENDING_LABEL)
     if ltv["deposit10k"] is None:
         tags.append(DEPOSIT_MISSING_LABEL)
     if ltv["ratioPct"] is not None:
-        tags.append(f"LTV {ltv['ratioPct']}%")
-    head80 = ltv["headroom10k"]["80"]
-    if head80 is not None:
-        tags.append(f"근저당 여유 {money(head80)}" if head80 > 0 else ("80% 도달" if head80 == 0 else "80% 기준 초과"))
+        tags.append(f"{RATIO_LABEL} {ltv['ratioText']}")
     for key, label in (("trust", "신탁"), ("seizure", "압류"), ("leaseRegistration", "임차권등기")):
         c = by_id[key]
         tags.append(f"{label} {c['value']}")
@@ -754,6 +775,13 @@ def evaluate(inp: dict, today: date | None = None, *, confirmed_prior_deposits10
     events = sorted(inp.get("history") or [], key=lambda e: e.get("date", ""), reverse=True)
     prop = inp.get("property") or {}
     requests = build_requests(inp, by_id)
+    docs = documents(by_id, requests)
+    for doc in docs:
+        for item in doc["items"]:
+            if item["checkId"]:
+                by_id[item["checkId"]]["documentIds"].append(doc["id"])
+        if doc["request"] and doc["request"]["status"] in {"refused", "noResponse"}:
+            by_id["requestRefusals"]["documentIds"].append(doc["id"])
     return {
         "ok": True,
         "key": inp.get("key"),
@@ -761,6 +789,7 @@ def evaluate(inp: dict, today: date | None = None, *, confirmed_prior_deposits10
         "property": {**prop, "housingLabel": HOUSING_LABELS.get(prop.get("housingType"), "주택")},
         "asOf": today.isoformat(),
         "grade": grade,
+        "decision": decision,
         "gradeLabel": GRADE_LABELS[grade],
         "headline": headline,
         "tags": tags,
@@ -778,11 +807,11 @@ def evaluate(inp: dict, today: date | None = None, *, confirmed_prior_deposits10
         "historySummary": history_summary(events),
         "depositGuide": deposit_guide(inp, ltv),
         "repayment": repayment(inp, ltv),
-        "documents": documents(by_id, requests),
+        "documents": docs,
         "guarantees": guarantees(inp, ltv, by_id),
         "aftercare": aftercare(inp),
         "inspection": inp.get("inspection") or {"status": "none"},
-        "notice": "입력값·공개정보 기준. 법적 판정 아님. 특약은 참고용이며 계약 전 전문가 검토 권장.",
+        "notice": "검토한 자료와 입력값에 따른 참고 등급입니다. 보증금 반환이나 보증 가입을 보장하지 않습니다.",
     }
 
 
@@ -808,7 +837,7 @@ if __name__ == "__main__":
              "registry": {**typed["registry"], "mortgageSource": "registry", "dateSource": "registry",
                           "rightsSource": "registry"},
              "landlord": {**typed["landlord"], "taxSource": "submitted"}}
-    r = evaluate(clean, today)
+    r = evaluate(clean, today, confirmed_prior_deposits10k=0)
     assert r["grade"] == "safe" and not r["coreGaps"], r["coreGaps"]
     assert r["ltv"]["ratioPct"] == 60.0 and not r["ltv"]["isLowerBound"]
     assert r["ltv"]["stressRatioPct"] == 66.7  # 5.4억 / (9억 × 0.9)
@@ -862,7 +891,7 @@ if __name__ == "__main__":
     villa = {**clean, "property": {"housingType": "villa"}, "deposit10k": 20000,
              "price": {"basis": "official", "official10k": 15000, "source": "input"},
              "registry": {**clean["registry"], "mortgageMax10k": 0}}
-    r = evaluate(villa, today)  # 2억 / (1.5억 × 140%) = 95.2% → 위험, 공시가 126% 초과 → 주의 항목 포함
+    r = evaluate(villa, today, confirmed_prior_deposits10k=0)  # 2억 / (1.5억 × 140%) = 95.2% → 위험, 공시가 126% 초과 → 주의 항목 포함
     assert r["grade"] == "danger" and r["ltv"]["price10k"] == 21000
     assert any(c["id"] == "hug126" and c["result"] == "caution" for c in r["checks"])
 

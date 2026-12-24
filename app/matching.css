@@ -1,0 +1,79 @@
+/* Compact controls share the sidebar's native field rhythm. */
+.controls .household-selector {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.controls .segmented input:focus-visible + span {
+  outline: 2px solid #08766d;
+  outline-offset: 2px;
+}
+.facility-preferences {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 22px;
+  margin: 0 0 10px;
+  border: 0;
+  padding: 0;
+  color: #172b38;
+}
+.facility-preferences legend { margin-bottom: 2px; padding: 0; }
+.facility-preferences small { color: #62737d; font-size: 12px; font-weight: 400; }
+.facility-preferences label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.facility-preferences input {
+  width: 16px;
+  height: 16px;
+  accent-color: #08766d;
+  margin: 0;
+}
+#resetMatchWeights {
+  margin-left: auto;
+  border: 0;
+  padding: 6px 2px;
+  background: none;
+  color: #08766d;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.match-weight-note, .match-method, .match-explanation {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #465965;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.match-weight-note { margin: 4px 0; }
+.match-method { margin: 8px 0 14px; }
+.match-method > summary, .match-method a { color: #08766d; cursor: pointer; }
+.match-method > summary { font-weight: 600; padding: 4px 0; }
+.match-method p, .match-explanation p { margin: 5px 0; }
+.match-explanation .match-method { margin-bottom: 0; }
+.match-method ul { padding-left: 16px; margin: 8px 0; }
+.match-method li + li { margin-top: 5px; }
+.match-pagination { display: flex; gap: 8px; }
+.match-pagination .ghost-button { flex: 1; font-size: 13px; }
+.match-pagination button[hidden] { display: none; }
+
+#matchCoverageNote { margin: 0 20px 13px; }
+
+.mv-sidebar .recommendation { scroll-margin-top: 76px; }
+.match-method > summary { list-style: none; }
+.match-method > summary::-webkit-details-marker { display: none; }
+.match-method > summary::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 0 3px 8px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.match-method[open] > summary::after { transform: rotate(225deg); margin-bottom: 0; }

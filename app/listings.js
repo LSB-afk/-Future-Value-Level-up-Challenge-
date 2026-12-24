@@ -1,5 +1,3 @@
-// 매물·중개사 탭. 실제 매물 연동 전이라 단지마다 '시연용 가상 매물'을 같은 규칙으로 만들어 보여준다.
-// 핏홈은 중개 수수료를 받지 않고, 문의는 중개사와 직접 이어진다(광고 플랫폼 모델).
 (() => {
   const BROKER_NAMES = ["가람", "한빛", "새솔", "온누리", "보람", "다온"];
   const DIRECTIONS = ["남향", "남동향", "남서향", "동향"];
@@ -32,20 +30,18 @@
     return `${man.toLocaleString()}만`;
   }
 
-  function listingsFor(detail) {
+  function demoListings(detail) {
     const rand = seeded(hash(detail.id));
     const price = detail.price || {};
     const jeonse = Number(price.recentJeonse10k) || 20000;
-    const sale = Number(price.recentSale10k) || 0;
     const areas = (detail.areaOptions || []).map((a) => Number(a.exclusiveM2)).filter(Boolean);
     const count = 2 + Math.floor(rand() * 3);
-    const today = new Date();
     return Array.from({ length: count }, (_, i) => {
       const deposit10k = Math.round((jeonse * (0.9 + rand() * 0.2)) / 500) * 500;
       const area = areas.length ? areas[Math.floor(rand() * areas.length)] : [59, 84][i % 2];
       const total = 12 + Math.floor(rand() * 14);
       const floor = 2 + Math.floor(rand() * (total - 2));
-      const checked = new Date(today.getTime() - Math.floor(rand() * 12) * 86400000);
+      rand(); // Keep the existing demo listing IDs aligned with their seeded features.
       const name = BROKER_NAMES[Math.floor(rand() * BROKER_NAMES.length)];
       return {
         id: `${detail.id}-L${i + 1}`,
@@ -55,8 +51,6 @@
         floorLabel: `${floor}/${total}층`,
         direction: DIRECTIONS[Math.floor(rand() * DIRECTIONS.length)],
         note: NOTES[Math.floor(rand() * NOTES.length)],
-        checkedAt: `${String(checked.getFullYear()).slice(2)}.${String(checked.getMonth() + 1).padStart(2, "0")}.${String(checked.getDate()).padStart(2, "0")}`,
-        ratioPct: sale ? Math.round((deposit10k / sale) * 1000) / 10 : null,
         broker: {
           name: `${detail.dong || ""} ${name}공인중개사사무소`.trim(),
           ceo: `대표 ${["김", "이", "박", "최"][Math.floor(rand() * 4)]}○○`,
@@ -67,10 +61,21 @@
     });
   }
 
-  function ratioChip(pct) {
-    if (pct === null) return "";
-    const cls = pct >= 80 ? "is-danger" : pct >= 70 ? "is-caution" : "is-safe";
-    return `<span class="fh-ratio ${cls}" title="근저당 제외 산출 하한">전세가율 ${pct}%</span>`;
+  function gallery(item) {
+    if (!item.photos?.length) return "";
+    return `<div class="listing-photos" role="region" tabindex="0" aria-label="${esc(item.title)} 사진 ${item.photos.length}장">
+      ${item.photos.map((photo,i) => `<figure>
+        <a href="${esc(photo.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(photo.caption || "매물 사진")} 크게 보기">
+          <img loading="lazy" referrerpolicy="no-referrer" src="${esc(photo.url)}" alt="${esc(photo.caption || "매물 사진 " + (i+1))}">
+        </a>
+        <figcaption>${i+1} / ${item.photos.length}　${esc(photo.caption)}　${esc(photo.takenAt)} 촬영</figcaption>
+      </figure>`).join("")}
+    </div>`;
+  }
+
+  function status(item, detail) {
+    const grade = reviewMap.listingGrade(detail.id, item.id, item.deposit10k);
+    return grade === "none" ? "" : reviewMap.badge(grade);
   }
 
   function messageFor(detail, item) {
@@ -86,44 +91,67 @@
       container.innerHTML = `<div class="fh-empty">${error ? esc(error) : "단지 선택 필요(매물·중개사 조회)"}</div>`;
       return;
     }
-    const items = listingsFor(detail);
+    const feed = detail.listingFeed;
+    const demo = !feed || feed.mode === "unconfigured";
+    const items = demo ? demoListings(detail) : feed.items;
+    const note = demo ? "시연용 매물입니다. 실제 중개사 정보와 현장 사진은 제공되지 않습니다."
+      : feed.mode === "unavailable" ? "매물 정보를 갱신하지 못했습니다. 잠시 후 다시 확인하세요."
+      : items.length ? "매물 확인일과 사진 촬영일을 함께 확인하세요." : "현재 이 단지에 등록된 전세 매물이 없습니다.";
     container.innerHTML = `
-      <div class="fh-demo-note">ⓘ 시연용 가상 매물 · 실제 매물·중개사 아님</div>
       <div class="fh-listing-head">
-        <strong>전세 매물 ${items.length}</strong>
-        <span>핏홈 중개 수수료 미수취 · 문의는 중개사 직접 연결</span>
+        <strong>${demo ? "전세 매물 예시" : "전세 매물"} ${items.length}건</strong>
+        ${demo ? "" : '<button class="feed-refresh" type="button" data-listing-action="refresh">새로고침</button>'}
       </div>
+      <div class="fh-demo-note">${note}</div>
       <ul class="fh-listing-list">
-        ${items
-          .map(
-            (item) => `<li class="fh-listing" data-listing="${esc(item.id)}">
-              <div class="fh-listing-top">
-                <strong class="fh-price">전세 ${esc(money(item.deposit10k))}</strong>
-                <span class="fh-checked">확인 ${esc(item.checkedAt)}</span>
-              </div>
-              <p class="fh-spec">아파트 · ${esc(Math.round(item.area))}㎡ · ${esc(item.floorLabel)} · ${esc(item.direction)}</p>
-              <div class="fh-note-row">
-                <p class="fh-note">${esc(item.note)}</p>
-                <div class="fh-listing-tags">${ratioChip(item.ratioPct)}<span class="fh-tag">가상 매물</span></div>
-              </div>
-              <div class="fh-broker">
-                <div>
-                  <strong>${esc(item.broker.name)}</strong>
-                  <span>${esc(item.broker.ceo)} · 등록번호 ${esc(item.broker.regNo)}</span>
-                </div>
-                <span class="fh-verified" title="실서비스: 국토부 부동산중개업 정보로 등록번호·영업 상태·보증 기간 확인">등록·영업 확인(시연)</span>
-              </div>
-              <div class="fh-listing-actions">
-                <button type="button" class="fh-btn" data-listing-action="call" data-phone="${esc(item.broker.phone)}">전화 문의</button>
-                <button type="button" class="fh-btn" data-listing-action="sms" data-text="${esc(messageFor(detail, item))}">문자 문의</button>
-                <button type="button" class="fh-btn primary" data-listing-action="report" data-id="${esc(detail.id)}" data-deposit="${item.deposit10k}" data-listing-id="${esc(item.id)}" data-title="${esc(item.title)}">이 매물 안심 판정</button>
-              </div>
-              <p class="fh-call" hidden></p>
-            </li>`
-          )
-          .join("")}
+        ${items.map(item => `<li class="fh-listing" data-listing="${esc(item.id)}">
+          ${gallery(item)}
+          <div class="fh-listing-top">
+            <strong class="fh-price">전세 ${esc(money(item.deposit10k))}</strong>
+            <span class="fh-listing-status">${status(item, detail)}</span>
+          </div>
+          <p class="fh-spec">${["아파트",formatAreaM2(item.area),item.floorLabel,item.direction].filter(Boolean).map(esc).join(" · ")}</p>
+          ${item.note ? `<p class="fh-note">${esc(item.note)}</p>` : ""}
+          ${demo ? "" : `<p class="fh-note">${esc(item.checkedAt)} 매물 확인${item.photos.length ? "" : " · 제공된 사진 없음"}</p>`}
+          <div class="fh-broker">
+            <div><strong>${esc(item.broker.name)}</strong>
+              <span>${item.broker.ceo ? esc(item.broker.ceo) + " · " : ""}등록번호 ${esc(item.broker.regNo)}</span>
+            </div>
+          </div>
+          <div class="fh-listing-actions">
+            ${demo ? "" : `<a class="fh-btn" href="tel:${esc(item.broker.phone)}">전화 문의</a>`}
+            <button type="button" class="fh-btn" data-listing-action="sms" data-text="${esc(messageFor(detail, item))}">문의 문구 복사</button>
+            <button type="button" class="fh-btn primary" data-listing-action="report" data-id="${esc(detail.id)}" data-deposit="${item.deposit10k}" data-listing-id="${esc(item.id)}" data-title="${esc(item.title)}">매물 전세 점검</button>
+          </div>
+          <p class="fh-call" hidden></p>
+        </li>`).join("")}
       </ul>`;
+    container.querySelectorAll("img").forEach(img => img.addEventListener("error", () => {
+      img.closest("figure").textContent = "사진을 불러오지 못했습니다.";
+    }, {once:true}));
   }
+
+  let sequence = 0;
+  async function refresh(detail) {
+    if (!detail?.listingFeed || detail.listingFeed.mode === "unconfigured") return;
+    const token = ++sequence;
+    let feed;
+    try {
+      feed = await fetchJson(`/api/listing-feed?id=${encodeURIComponent(detail.id)}`);
+    } catch {
+      feed = {mode:"unavailable", items:[]};
+    }
+    if (token !== sequence || detail !== state.property.detail) return;
+    if (feed.mode === "unconfigured") feed = {mode:"unavailable",items:[]};
+    if (JSON.stringify(detail.listingFeed) === JSON.stringify(feed)) return;
+    detail.listingFeed = feed;
+    reviewMap.reconcileFeed(detail);
+    renderListingsPanel();
+  }
+  window.setInterval(() => {
+    if (!document.hidden && state.detailPanelOpen && state.detailSubpanelTab === "listing"
+      && document.getElementById("reportOverlay").hidden) refresh(state.property.detail);
+  }, 60000);
 
   async function copy(text) {
     try {
@@ -140,13 +168,16 @@
     const card = button.closest(".fh-listing");
     const out = card?.querySelector(".fh-call");
     const action = button.dataset.listingAction;
-    if (action === "call" && out) {
-      out.hidden = false;
-      out.textContent = `중개사 연결 번호 ${button.dataset.phone} · 시연용 번호 (실서비스는 안심번호 연결)`;
+    if (action === "refresh") {
+      button.disabled = true;
+      button.textContent = "갱신 중";
+      await refresh(state.property.detail);
+      button.disabled = false;
+      button.textContent = "새로고침";
     } else if (action === "sms" && out) {
       const ok = await copy(button.dataset.text);
       out.hidden = false;
-      out.textContent = ok ? "문의 문구 복사 완료 · 문자·메신저 붙여넣기 필요" : button.dataset.text;
+      out.textContent = ok ? "문의 문구를 복사했습니다." : button.dataset.text;
     } else if (action === "report") {
       window.FitHomeReport?.open({
         id: button.dataset.id,
@@ -156,5 +187,5 @@
     }
   });
 
-  window.FitHomeListings = { render };
+  window.FitHomeListings = { render, refresh };
 })();

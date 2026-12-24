@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="FitHome - 데이터 기반 아파트 매칭 서비스">
-    <title>FitHome 아파트 매칭</title>
+    <meta name="description" content="FitHome - 서울 아파트 찾기와 전세 계약 전 점검">
+    <title>핏홈 | 서울 아파트 찾기</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='4' width='24' height='24' rx='7' fill='%2314B8A6'/%3E%3Cpath d='M9 11h4.4l2.6 6.3L18.6 11H23v10h-3v-5.7L17.6 21h-3.2L12 15.3V21H9z' fill='white'/%3E%3C/svg%3E">
     <link
       rel="stylesheet"
@@ -12,125 +12,31 @@
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
       crossorigin="">
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
-    <link rel="stylesheet" href="./styles.css?v=naver-lite-1">
-    <link rel="stylesheet" href="./report.css?v=report-checks-2">
+    <link rel="stylesheet" href="./styles.css?v=finder-3">
+    <link rel="stylesheet" href="./report.css?v=checks-4">
+    <link rel="stylesheet" href="./matching.css?v=1">
+    <link rel="stylesheet" href="./explore.css?v=2">
   </head>
   <body>
     <main>
-      <section id="home" class="home-screen anchor-target" aria-label="FitHome 첫 화면">
-        <header class="home-nav" aria-label="FitHome 메뉴">
-          <div class="home-brand">
-            <svg class="home-brand-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M3.8 10.2 12 3.5l8.2 6.7v9.4a1 1 0 0 1-1 1h-5.1v-6.2H9.9v6.2H4.8a1 1 0 0 1-1-1z" fill="currentColor"></path>
-            </svg>
-            <strong>FitHome</strong>
-          </div>
-        </header>
-
-        <section class="home-hero" aria-label="FitHome 소개">
-          <div class="home-hero-copy">
-            <h1>서울 아파트 조건 매칭<br>전세 위험 판정</h1>
-            <p>
-              통근 · 주거비 · 생활 SOC · 안전 4개 지표 기준 단지 순위 산출
-            </p>
-          </div>
-
-          <div class="home-visual" aria-label="지도 기반 매칭 예시">
-            <figure class="home-preview-frame">
-              <img src="./assets/home-preview.png" alt="FitHome 실제 매칭 화면 미리보기">
-            </figure>
-          </div>
-        </section>
-
-        <section class="home-section home-category-section" aria-label="추천 탐색 기준">
-          <div class="home-section-head">
-            <h2>매칭 기준</h2>
-          </div>
-          <div class="home-category-grid">
-            <div class="home-category-card">통근 시간</div>
-            <div class="home-category-card">주거비 예산</div>
-            <div class="home-category-card">생활 SOC</div>
-            <div class="home-category-card">전세 위험 신호</div>
-            <div class="home-category-card">가구 유형</div>
-            <div class="home-category-card">안전 · 환경</div>
-          </div>
-        </section>
-
-        <section class="home-section home-feature-section" aria-label="FitHome 주요 기능">
-          <div class="home-section-head centered">
-            <h2>주요 기능</h2>
-          </div>
-          <div class="home-feature-grid">
-            <article>
-              <span>01</span>
-              <strong>내 조건 기반 매칭</strong>
-              <p>예산 · 목적지 · 가중치 기준 단지 순위</p>
-            </article>
-            <article>
-              <span>02</span>
-              <strong>지도 위 후보 비교</strong>
-              <p>위치 · 통근 경로 · 생활권 비교</p>
-            </article>
-            <article>
-              <span>03</span>
-              <strong>생활 SOC 확인</strong>
-              <p>의료 · 교육 · 교통 시설 반경 집계</p>
-            </article>
-            <article>
-              <span>04</span>
-              <strong>전세 위험 신호 확인</strong>
-              <p>시세 · 권리관계 기준 3단계 판정</p>
-            </article>
-          </div>
-        </section>
-
-        <section class="home-showcase-section" aria-label="조건 입력 화면 미리보기">
-          <div class="home-showcase-copy">
-            <p>조건 입력</p>
-            <h2>조건 입력</h2>
-          </div>
-          <div class="home-showcase-carousel" data-showcase-carousel>
-            <figure class="home-showcase-frame">
-              <img class="home-showcase-slide is-active" src="./assets/home-condition-form.png" alt="FitHome 조건 입력 화면">
-              <img class="home-showcase-slide" src="./assets/home-weight-controls.png" alt="FitHome 매칭 가중치 설정 화면">
-            </figure>
-            <div class="home-showcase-caption" aria-live="polite">
-              <p class="home-showcase-caption-item is-active">입력 항목: 예산 · 목적지 · 가구 유형</p>
-              <p class="home-showcase-caption-item">가중치 설정 · 음성 입력 시 자동 조정</p>
-            </div>
-          </div>
-        </section>
-
-        <section class="home-showcase-section home-result-showcase" aria-label="매칭 결과 화면 미리보기">
-          <div class="home-showcase-copy">
-            <p>결과 확인</p>
-            <h2>결과 조회</h2>
-          </div>
-          <div class="home-showcase-carousel" data-showcase-carousel>
-            <figure class="home-showcase-frame">
-              <img class="home-showcase-slide is-active" src="./assets/home-result-summary.png" alt="FitHome 매칭 결과와 AI 요약 화면">
-              <img class="home-showcase-slide" src="./assets/home-result-apartment-info.png" alt="FitHome 아파트 정보 화면">
-              <img class="home-showcase-slide" src="./assets/home-result-route.png" alt="FitHome 출퇴근 경로 화면">
-              <img class="home-showcase-slide" src="./assets/home-result-infra.png" alt="FitHome 주변 인프라 화면">
-              <img class="home-showcase-slide" src="./assets/home-result-risk.png" alt="FitHome 전세 위험 신호 점검 화면">
-            </figure>
-            <div class="home-showcase-caption" aria-live="polite">
-              <p class="home-showcase-caption-item is-active">매칭 점수 · 장단점 요약</p>
-              <p class="home-showcase-caption-item">면적 · 세대 수 · 시세</p>
-              <p class="home-showcase-caption-item">이동 수단별 경로 · 소요 시간</p>
-              <p class="home-showcase-caption-item">주변 인프라 목록 · 항목 선택 시 지도 위치 표시</p>
-              <p class="home-showcase-caption-item">계약 전 위험 신호 점검</p>
-            </div>
-          </div>
-        </section>
-
-        <div class="home-fixed-cta" aria-label="매칭 시작">
-          <span>조건 입력 → 단지 순위 산출</span>
-          <button type="button" data-start-recommend>매칭 시작</button>
-        </div>
+      <section id="home" class="home-screen anchor-target" aria-label="핏홈 이용 안내">
+        <article class="service-intro">
+          <strong>FitHome</strong>
+          <h1>집을 고를 때와 계약할 때,<br>확인할 정보가 다릅니다.</h1>
+          <p>예산과 출퇴근 경로로 서울 아파트를 비교하고, 관심 있는 매물의 보증금과 권리관계를 확인하세요.</p>
+          <dl>
+            <dt>내 조건에 맞는 단지 찾기</dt>
+            <dd>통근 수단과 자주 이용하는 시설을 선택하세요. 어떤 조건이 순위에 영향을 줬는지 단지별로 볼 수 있습니다.</dd>
+            <dt>매물별 전세 점검</dt>
+            <dd>같은 단지라도 보증금과 선순위 권리는 다를 수 있습니다. 매물에서 점검을 열면 확인할 서류와 점검 기록을 함께 볼 수 있습니다.</dd>
+            <dt>자료가 부족한 경우</dt>
+            <dd>미확인 금액은 따로 표시합니다. 점검 결과는 계약 안전이나 보증 가입을 보장하지 않습니다.</dd>
+          </dl>
+          <button type="button" class="primary-button" data-start-recommend>지도에서 집 찾기</button>
+        </article>
       </section>
 
-      <section id="recommend" class="workspace anchor-target is-active-view" aria-label="FitHome 아파트 매칭 화면">
+      <section id="recommend" class="workspace anchor-target is-active-view" aria-label="핏홈 | 서울 아파트 찾기 화면">
         <aside class="mv-sidebar" aria-label="조건 설정과 매칭 결과">
           <header class="sidebar-brand">
             <span class="brand-mark" aria-hidden="true">
@@ -140,14 +46,15 @@
             </span>
             <div class="brand-copy">
               <strong>FitHome</strong>
-              <span>데이터 기반 아파트 매칭</span>
+              <span>서울 아파트 찾기</span>
             </div>
             <div class="header-actions">
+              <button type="button" class="mobile-switch" data-show-map>지도</button>
               <button id="bookmarkPanelButton" class="header-bookmark-button" type="button" title="즐겨찾기 비교" aria-label="즐겨찾기 아파트 비교 열기">
                 <span aria-hidden="true">☆</span>
                 <strong id="bookmarkCount">0</strong>
               </button>
-              <button id="refreshButton" class="header-refresh-button" type="button" title="추천 새로고침" aria-label="추천 새로고침">
+              <button id="refreshButton" class="header-refresh-button" type="button" title="조건 초기화" aria-label="조건 초기화">
                 <svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M4 10.2A8.2 8.2 0 0 1 17.9 5L20 7.1"/>
                   <path d="M20 4.2v4.7h-4.7"/>
@@ -175,7 +82,7 @@
             </label>
 
             <label class="field destination-search-field">
-              <span>목적지</span>
+              <span>통근 목적지</span>
               <span class="search-input-wrap">
                 <input
                   id="destinationInput"
@@ -184,69 +91,95 @@
                   autocomplete="off"
                   aria-autocomplete="list"
                   aria-controls="destinationSuggestions"
-                  placeholder="목적지 주소">
+                  placeholder="서울 직장 주소 또는 동 이름">
                 <button id="destinationClearButton" class="search-clear-button" type="button" aria-label="목적지 입력 지우기" hidden>×</button>
                 <div id="destinationSuggestions" class="location-suggestions" role="listbox" hidden></div>
               </span>
               <small id="destinationValidation" class="field-hint destination-validation" aria-live="polite"></small>
             </label>
 
-            <fieldset class="segmented" aria-label="가구 유형">
+            <fieldset class="segmented commute-selector">
+              <legend>통근 수단</legend>
+              <label><input type="radio" name="commuteMode" value="car" checked><span>자동차</span></label>
+              <label><input type="radio" name="commuteMode" value="transit"><span>대중교통</span></label>
+            </fieldset>
+
+            <fieldset class="segmented household-selector">
               <legend>가구 유형</legend>
-              <label><input type="radio" name="persona" value="single" checked><span>1인 가구</span></label>
+              <label><input type="radio" name="persona" value="single" checked><span>1인</span></label>
               <label><input type="radio" name="persona" value="newlywed"><span>신혼</span></label>
-              <label><input type="radio" name="persona" value="family"><span>자녀 가구</span></label>
-              <label><input type="radio" name="persona" value="senior"><span>노인</span></label>
+              <label><input type="radio" name="persona" value="family"><span>자녀</span></label>
+              <label><input type="radio" name="persona" value="senior"><span>고령</span></label>
+            </fieldset>
+            <fieldset class="facility-preferences">
+              <legend>우선할 생활시설 <small>선택</small></legend>
+              <label><input id="preferMedical" type="checkbox">병원</label>
+              <label><input id="preferEducation" type="checkbox">자녀 교육 <small>초·중·고</small></label>
             </fieldset>
 
             <details class="weights-details">
-            <summary>매칭 가중치 조정</summary>
-            <div class="weights" aria-label="가중치 설정">
-              <div class="weight-title">
-                <strong>매칭 가중치</strong>
-                <button id="voiceWeightButton" class="voice-weight-button" type="button" title="상황 말하기" aria-label="마이크로 상황 말하기">
-                  <i data-lucide="mic" aria-hidden="true"></i>
-                </button>
+              <summary>추천 기준 조정</summary>
+              <div class="weights" aria-label="가중치 설정">
+                <div class="weight-title">
+                  <strong>항목별 비중</strong>
+                  <button type="button" id="resetMatchWeights">기본값 복원</button>
+                  <button id="voiceWeightButton" class="voice-weight-button" type="button" title="상황 말하기" aria-label="마이크로 상황 말하기">
+                    <i data-lucide="mic" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <p id="voiceWeightStatus" class="voice-weight-status" aria-live="polite" hidden></p>
+                <label class="field compact">
+                  <span>통근</span>
+                  <output id="commuteWeightOutput" for="commuteWeight">35%</output>
+                  <input id="commuteWeight" type="range" min="0" max="50" value="35" step="5">
+                </label>
+                <label class="field compact">
+                  <span>주거비</span>
+                  <output id="costWeightOutput" for="costWeight">35%</output>
+                  <input id="costWeight" type="range" min="0" max="50" value="35" step="5">
+                </label>
+                <label class="field compact">
+                  <span>생활시설</span>
+                  <output id="serviceWeightOutput" for="serviceWeight">20%</output>
+                  <input id="serviceWeight" type="range" min="0" max="50" value="20" step="5">
+                </label>
+                <label class="field compact">
+                  <span>공원 접근</span>
+                  <output id="safetyWeightOutput" for="safetyWeight">10%</output>
+                  <input id="safetyWeight" type="range" min="0" max="50" value="10" step="5">
+                </label>
+                <p id="matchWeightNote" class="match-weight-note" aria-live="polite"></p>
+                <details class="match-method">
+                  <summary>점수 계산 방법</summary>
+                  <p>항목별 점수에 비중을 곱해 더합니다. 자료가 없는 항목은 빼고 나머지 비중을 다시 계산합니다. 자료가 있는 비중이 높은 단지를 먼저 보여주고, 비중이 같으면 점수순으로 정렬합니다.</p>
+                  <p>가구 유형과 통근 수단을 바꾸면 기본 비중을 다시 설정합니다. 대중교통은 대기·환승 부담을 고려해 자동차보다 통근 비중을 5%p 높이고 주거비를 그만큼 낮춥니다.</p>
+                  <p>병원과 학교의 기본 비율은 1 대 1입니다. 병원을 선택하면 병원 비중을 3배, 자녀 교육을 선택하면 학교 비중을 2배로 계산합니다.</p>
+                  <p><a href="https://sgis.mods.go.kr/view/newhelp/house_help_30_0" target="_blank" rel="noopener noreferrer">통계지리정보서비스의 주거지 선택 방식</a>을 참고했습니다. 수치와 계산식은 핏홈의 시범 기준입니다.</p>
+                </details>
               </div>
-              <p id="voiceWeightStatus" class="voice-weight-status" aria-live="polite" hidden></p>
-              <label class="field compact" title="목적지까지의 대중교통 통근 시간을 점수화">
-                <span>통근</span>
-                <output id="commuteWeightOutput">30%</output>
-                <input id="commuteWeight" type="range" min="0" max="50" value="30" step="5">
-              </label>
-              <label class="field compact" title="선택한 예산 기준 대비 아파트 단지 가격을 점수화">
-                <span>주거비</span>
-                <output id="costWeightOutput">35%</output>
-                <input id="costWeight" type="range" min="0" max="50" value="35" step="5">
-              </label>
-              <label class="field compact" title="병원, 학교, 공원 접근성을 반영">
-                <span>생활 SOC</span>
-                <output id="serviceWeightOutput">15%</output>
-                <input id="serviceWeight" type="range" min="0" max="50" value="15" step="5">
-              </label>
-              <label class="field compact" title="치안시설, CCTV, 대기질, 녹지 접근성을 반영">
-                <span>안전</span>
-                <output id="safetyWeightOutput">20%</output>
-                <input id="safetyWeight" type="range" min="0" max="50" value="20" step="5">
-              </label>
-            </div>
             </details>
-            <button id="matchButton" class="primary-button match-button" type="button">매칭하기</button>
+            <button id="matchButton" class="primary-button match-button" type="button">추천 단지 보기</button>
+            <button id="checkAddress" class="check-address" type="button" aria-haspopup="dialog">주소로 전세 점검하기 <span aria-hidden="true">→</span></button>
           </section>
 
           <section class="sidebar-section recommendation" aria-label="추천 결과">
             <div class="section-title compact-title">
               <div>
-                <p class="eyebrow">추천 랭킹</p>
-                <h2>매칭 결과</h2>
+                <h2>추천 단지</h2>
               </div>
               <span id="resultSummary" class="muted"></span>
             </div>
             <div id="cards" class="cards"></div>
-            <button id="toggleCards" class="ghost-button" type="button" hidden>더보기</button>
+            <nav class="match-pagination" aria-label="추천 결과 페이지">
+              <button id="previousCards" class="ghost-button" type="button" hidden>이전</button>
+              <button id="toggleCards" class="ghost-button" type="button" hidden>다음</button>
+            </nav>
             <p id="updatedAt" class="muted refresh-note"></p>
           </section>
-
+          <footer class="sidebar-footer">
+            <a href="#home">이용 안내</a>
+            <button id="agentLauncher" type="button" aria-expanded="false" aria-controls="agentPanel">매물에 대해 질문하기</button>
+          </footer>
         </aside>
 
         <div id="sidebarResizeHandle" class="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-label="사이드바 크기 조절" tabindex="0"></div>
@@ -262,11 +195,11 @@
           </header>
 
           <nav class="subpanel-tabs" role="tablist" aria-label="아파트 상세 메뉴">
-            <button id="matchingResultTab" class="subpanel-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="matchingResultPanel" data-subpanel-tab="matching">매칭 결과</button>
-            <button id="apartmentInfoTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="apartmentInfoPanel" data-subpanel-tab="apartment">아파트 정보</button>
-            <button id="commuteRouteTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="commuteRoutePanel" data-subpanel-tab="route">출퇴근 경로</button>
-            <button id="infrastructureTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="infrastructurePanel" data-subpanel-tab="infrastructure">주변 인프라</button>
-            <button id="jeonseRiskTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="jeonseRiskPanel" data-subpanel-tab="jeonseRisk">전세 위험 점검</button>
+            <button id="matchingResultTab" class="subpanel-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="matchingResultPanel" data-subpanel-tab="matching">추천 근거</button>
+            <button id="apartmentInfoTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="apartmentInfoPanel" data-subpanel-tab="apartment">단지 정보</button>
+            <button id="commuteRouteTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="commuteRoutePanel" data-subpanel-tab="route">통근 경로</button>
+            <button id="infrastructureTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="infrastructurePanel" data-subpanel-tab="infrastructure">생활·안전</button>
+            <button id="jeonseRiskTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="jeonseRiskPanel" data-subpanel-tab="jeonseRisk">전세 점검</button>
             <button id="listingTab" class="subpanel-tab" type="button" role="tab" aria-selected="false" aria-controls="listingPanel" data-subpanel-tab="listing">매물·중개사</button>
           </nav>
 
@@ -309,34 +242,30 @@
 
           <div class="map-mode-control" role="group" aria-label="지도 보기 방식" hidden>
             <button class="map-mode-button is-active" type="button" data-map-mode="normal" aria-pressed="true">
-              <span class="map-mode-preview normal" aria-hidden="true"></span>
               <strong>일반지도</strong>
             </button>
             <button class="map-mode-button" type="button" data-map-mode="sunlight" aria-pressed="false">
-              <span class="map-mode-preview sunlight" aria-hidden="true"></span>
               <strong>햇빛 분포</strong>
             </button>
           </div>
 
-          <button
-            id="agentLauncher"
-            class="agent-launcher"
-            type="button"
-            aria-label="AI Agent 대화 열기"
-            aria-expanded="false"
-            aria-controls="agentPanel">
-            <svg class="agent-robot-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M12 4.4v2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
-              <circle cx="12" cy="3.8" r="1.5" fill="#fff" stroke="currentColor" stroke-width="1.6"></circle>
-              <path d="M6.1 12.4c-1.5.4-2.4 1.6-2.4 3.1 0 1.6 1 2.8 2.5 3.1" fill="#fff" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
-              <path d="M17.9 12.4c1.5.4 2.4 1.6 2.4 3.1 0 1.6-1 2.8-2.5 3.1" fill="#fff" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
-              <rect x="5.4" y="6.5" width="13.2" height="14" rx="5.4" fill="#fff" stroke="currentColor" stroke-width="1.8"></rect>
-              <circle cx="9.5" cy="13" r="1.25" fill="currentColor"></circle>
-              <circle cx="14.5" cy="13" r="1.25" fill="currentColor"></circle>
-              <path d="M9.4 16.1c1.2 1 4 1 5.2 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
-            </svg>
-            <span>AI Agent</span>
-          </button>
+          <div class="map-tools">
+            <button class="mobile-switch" type="button" data-show-filters>조건·목록</button>
+            <div class="complex-finder">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+              <input id="complexSearch" type="search" aria-label="단지명 또는 주소 검색" autocomplete="off" placeholder="단지명 또는 주소 검색" aria-controls="complexResults" aria-expanded="false">
+              <div id="complexResults" hidden></div>
+            </div>
+          </div>
+          <details id="reviewHistory" class="review-history">
+            <summary><span>전세 점검 기록</span><b id="reviewCount">0</b></summary>
+            <div class="history-body">
+              <div class="review-key"><span data-grade="danger">위험</span><span data-grade="caution">주의</span><span data-grade="safe">안심</span><span data-grade="none">점검 전</span></div>
+              <p>이 탭에서 24시간 이내에 점검한 매물의 기록입니다. 한 단지에 여러 건이 있으면 가장 높은 위험 등급을 표시합니다.</p>
+              <div id="reviewItems"></div>
+              <button type="button" id="clearReviews" hidden>지도에서 기록 지우기</button>
+            </div>
+          </details>
 
           <div id="sunlightTimeControl" class="sunlight-time-control" hidden>
             <button id="sunlightNowButton" class="sunlight-now-button" type="button">지금으로</button>
@@ -349,15 +278,15 @@
             </div>
           </div>
 
-          <aside id="agentPanel" class="agent-panel" aria-label="AI Agent 대화" hidden>
+          <aside id="agentPanel" class="agent-panel" aria-label="상담" hidden>
             <header class="agent-panel-head">
               <div class="agent-panel-title">
-                <strong>FitHome AI Agent</strong>
+                <strong>매물 상담</strong>
                 <span id="agentContextLabel" class="agent-context"></span>
               </div>
               <div class="agent-panel-actions">
                 <button id="agentResetButton" class="agent-icon-button" type="button" title="대화 초기화" aria-label="대화 초기화">↻</button>
-                <button id="agentCloseButton" class="agent-icon-button" type="button" title="닫기" aria-label="AI Agent 대화 닫기">×</button>
+                <button id="agentCloseButton" class="agent-icon-button" type="button" title="닫기" aria-label="상담 닫기">×</button>
               </div>
             </header>
             <div id="agentThread" class="agent-thread" role="log" aria-live="polite"></div>
@@ -367,8 +296,8 @@
                 id="agentInput"
                 type="text"
                 autocomplete="off"
-                placeholder="질의 입력 · 예: 전세 안전성, 깡통 여부, 확인 서류"
-                aria-label="AI Agent 질문 입력">
+                placeholder="예) 계약 전에 어떤 서류가 필요할까요?"
+                aria-label="매물 질문 입력">
               <button class="primary-button compact-button" type="submit">전송</button>
             </form>
           </aside>
@@ -377,6 +306,22 @@
         </section>
       </section>
     </main>
+    <dialog id="addressCheckDialog" aria-labelledby="addressCheckTitle">
+      <form id="addressCheckForm">
+        <h2 id="addressCheckTitle">주소로 전세 점검</h2>
+        <p>추천 목록에 없는 집도 점검할 수 있습니다. 주소와 점검 기록은 이 브라우저에 저장됩니다.</p>
+        <label>주소와 동·호<input name="address" required minlength="4" maxlength="220" autocomplete="off" placeholder="시·군·구와 도로명, 건물번호, 동·호"></label>
+        <label>주택 유형<select name="housingType" required>
+          <option value="">주택 유형 선택</option><option value="apartment">아파트</option>
+          <option value="multi">다가구</option><option value="villa">빌라·다세대</option><option value="officetel">오피스텔</option>
+        </select></label>
+        <p role="alert" hidden></p>
+        <div class="precheck-actions">
+          <button class="ghost-button" type="button" data-dismiss>취소</button>
+          <button class="primary-button" type="submit">필요 서류 보기</button>
+        </div>
+      </form>
+    </dialog>
     <div id="reportOverlay" class="fh-report" role="dialog" aria-modal="true" aria-label="전세 안심 판정 리포트" hidden></div>
 
     <template id="cardTemplate">
@@ -386,6 +331,7 @@
           <span class="card-main">
             <strong class="name"></strong>
             <span class="card-meta"></span>
+            <span class="card-facts"></span>
           </span>
         </button>
         <button class="card-bookmark-button" type="button" aria-label="즐겨찾기 추가" title="즐겨찾기">☆</button>
@@ -399,10 +345,12 @@
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
     <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
     <script type="module" src="./three-bootstrap.js?v=sunlight-3d-8"></script>
-    <script src="./app.js?v=naver-lite-1"></script>
+    <script src="./district-statistics.js?v=1"></script>
+    <script src="./explore.js?v=1"></script>
+    <script src="./app.js?v=finder-3"></script>
     <script src="./identity-verification.js?v=checks-2"></script>
-    <script src="./doc-report.js?v=demo-1"></script>
-    <script src="./report.js?v=report-checks-2"></script>
-    <script src="./listings.js?v=listings-1"></script>
+    <script src="./doc-report.js?v=checks-3"></script>
+    <script src="./report.js?v=checks-4"></script>
+    <script src="./listings.js?v=2"></script>
   </body>
 </html>

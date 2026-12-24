@@ -1,4 +1,3 @@
-const CARD_PREVIEW_COUNT = 5;
 const MATCH_RESULT_LIMIT = 10;
 const SEOUL_CENTER = [37.5665, 126.9780];
 const SEOUL_OVERVIEW_ZOOM = 12;
@@ -13,7 +12,6 @@ const KAKAO_SAFETY_RADIUS_METERS = 1000;
 const MAP_MODES = ["normal", "sunlight"];
 const SUNLIGHT_3D_BUILDING_LIMIT = 140;
 const SUNLIGHT_3D_WORLD_SCALE = 12;
-const RULE_SUMMARY_COMMUTE_THRESHOLD_MINUTES = 45;
 const ROUTE_TRANSPORT_MODES = [
   { key: "car", label: "자동차", icon: "car-front" },
   { key: "transit", label: "대중교통", icon: "bus-front" },
@@ -52,23 +50,12 @@ const SOC_CATEGORY_DEFINITIONS = {
     targetCount: 3
   }
 };
-const SOC_PERSONA_WEIGHTS = {
-  single: { medical: 15, transport: 30, convenience: 35, education: 5, leisure: 10, welfare: 5 },
-  family: { medical: 15, transport: 15, convenience: 20, education: 35, leisure: 10, welfare: 5 },
-  newlywed: { medical: 15, transport: 20, convenience: 20, education: 25, leisure: 15, welfare: 5 },
-  senior: { medical: 35, transport: 10, convenience: 10, education: 0, leisure: 15, welfare: 30 }
-};
-const PERSONA_LABELS = {
-  single: "1인 가구",
-  family: "자녀 가구",
-  newlywed: "신혼",
-  senior: "노인"
-};
+// Adjustable examples. The API retains the former safety key for park access.
 const PERSONA_DEFAULT_WEIGHTS = {
-  single: { commute: 30, cost: 35, service: 15, safety: 20 },
-  newlywed: { commute: 25, cost: 30, service: 25, safety: 20 },
-  family: { commute: 15, cost: 20, service: 35, safety: 30 },
-  senior: { commute: 10, cost: 20, service: 35, safety: 35 }
+  single: { commute: 35, cost: 35, service: 20, safety: 10 },
+  newlywed: { commute: 30, cost: 35, service: 25, safety: 10 },
+  family: { commute: 20, cost: 30, service: 40, safety: 10 },
+  senior: { commute: 10, cost: 30, service: 45, safety: 15 }
 };
 const BUDGET_MODE_CONFIG = {
   monthly: { label: "월 주거 예산", shortLabel: "월세", min: 0, max: 400, step: 1, defaultValue: 0, unit: "만원", displayScale: 1, displayStep: 1 },
@@ -89,13 +76,13 @@ const VOICE_WEIGHT_RULES = [
   },
   {
     key: "service",
-    label: "생활 SOC",
-    keywords: ["생활", "생활권", "인프라", "주변", "주변에", "많았으면", "많으면", "가까웠으면", "편의", "편의시설", "편의점", "마트", "상권", "카페", "병원", "의료", "약국", "학교", "교육", "학원", "어린이집", "유치원", "아이", "아기", "자녀", "공원", "산책", "운동", "복지", "문화", "시장"]
+    label: "생활시설",
+    keywords: ["생활시설", "생활권", "병원", "의료", "학교", "교육", "아이", "자녀"]
   },
   {
     key: "safety",
-    label: "안전",
-    keywords: ["안전", "안전한", "안전했으면", "안심", "치안", "위험", "위험하지", "범죄", "cctv", "씨씨티비", "전세사기", "전세 사기", "깡통", "사기", "등기", "권리", "보증보험", "환경", "대기", "공기", "조용", "밤길", "밝은", "여성", "경찰", "파출소"]
+    label: "공원 접근",
+    keywords: ["공원", "산책", "녹지"]
   }
 ];
 const VOICE_PHRASE_RULES = [
@@ -104,11 +91,8 @@ const VOICE_PHRASE_RULES = [
   { pattern: /회사|직장|출근|퇴근|출퇴근|통근/, weights: { commute: 4 } },
   { pattern: /역세권|지하철|버스|정류장|환승|대중교통|교통/, weights: { commute: 3, service: 1 } },
   { pattern: /가까.{0,8}(회사|직장|역|지하철|버스|정류장|목적지)|회사.{0,8}가까|직장.{0,8}가까|역.{0,8}가까/, weights: { commute: 4 } },
-  { pattern: /편의점|마트|카페|상권|시장|병원|약국|학교|학원|어린이집|유치원|공원|산책|운동|복지|문화/, weights: { service: 4 } },
-  { pattern: /주변.{0,10}(많|편의|인프라|시설|마트|병원|학교|공원)|생활권|생활.{0,8}(편|좋)/, weights: { service: 4 } },
-  { pattern: /안전|안심|치안|밤길|범죄|cctv|씨씨티비|경찰|파출소|밝은/, weights: { safety: 4 } },
-  { pattern: /전세.{0,8}(사기|안전|위험)|깡통|등기|권리|보증보험|근저당|압류/, weights: { safety: 5, cost: 1 } },
-  { pattern: /조용|쾌적|공기|대기|환경|깨끗/, weights: { safety: 2, service: 2 } }
+  { pattern: /병원|학교|교육|의료/, weights: { service: 4 } },
+  { pattern: /공원|산책|녹지/, weights: { safety: 4 } }
 ];
 const VOICE_STT_CORRECTIONS = [
   [/썼으면|썻으면|쓸면|섰으면|썻음|썼음/g, "쌌으면"],
@@ -133,28 +117,16 @@ const VOICE_STT_CORRECTIONS = [
   [/균형적|균형적인|균형잡힌|균형 잡힌|벨런스|밸런스/g, "균형"]
 ];
 const VOICE_CONTEXT_RULES = [
-  { pattern: /혼자|1인|원룸|오피스텔|사회초년|대학생|취준|자취/, weights: { commute: 1, cost: 2, safety: 1 } },
-  { pattern: /신혼|부부|결혼|배우자|둘이/, weights: { cost: 1, service: 2, safety: 1 } },
-  { pattern: /가족|애들|아이|아기|자녀|초등|중등|고등|등하교|학군|학교/, weights: { service: 3, safety: 2 } },
-  { pattern: /부모님|어머니|아버지|어르신|노인|고령|병원|약국|의료/, weights: { service: 3, safety: 2, commute: 1 } },
-  { pattern: /야근|늦게|밤|새벽|혼자\s*귀가|퇴근이\s*늦|밤길/, weights: { safety: 3, commute: 2 } },
-  { pattern: /재택|집에\s*있는|동네|생활권|살기\s*좋|살기좋|쾌적|조용|깨끗/, weights: { service: 2, safety: 2 } },
-  { pattern: /차\s*없|뚜벅|대중교통|환승|역|정류장|버스|지하철/, weights: { commute: 3, service: 1 } },
-  { pattern: /차\s*있|운전|주차|자동차/, weights: { commute: 2, service: 1 } },
-  { pattern: /대출|돈이\s*없|여유가\s*없|아껴|부담|월급|가성비|최대한\s*싸|저렴|싼/, weights: { cost: 3 } },
-  { pattern: /전세|보증금|계약|등기|권리|깡통|사기|위험/, weights: { safety: 3, cost: 1 } },
-  { pattern: /공원|산책|운동|헬스|문화|카페|마트|시장|상권|편의/, weights: { service: 3 } },
-  { pattern: /추천|찾아|골라|보고\s*싶|좋은\s*곳|괜찮은\s*곳|살\s*곳|집|아파트/, weights: { commute: 1, cost: 1, service: 1, safety: 1 } }
+  { pattern: /혼자|1인|원룸|오피스텔|사회초년|대학생|취준|자취/, weights: { commute: 1, cost: 2 } },
+  { pattern: /신혼|부부|결혼|배우자|둘이/, weights: { cost: 1, service: 2 } },
+  { pattern: /가족|애들|아이|아기|자녀|초등|중등|고등|등하교|학군|학교/, weights: { service: 3 } },
+  { pattern: /부모님|어머니|아버지|어르신|노인|고령|병원|의료/, weights: { service: 3 } },
+  { pattern: /차\s*없|뚜벅|대중교통|환승|역|정류장|버스|지하철/, weights: { commute: 3 } },
+  { pattern: /차\s*있|운전|주차|자동차/, weights: { commute: 2 } },
+  { pattern: /대출|돈이\s*없|여유가\s*없|아껴|부담|월급|가성비|최대한\s*싸|저렴|싼/, weights: { cost: 3 } }
 ];
-const VOICE_PERSONA_FALLBACK_SCORES = {
-  single: { commute: 2, cost: 3, service: 1, safety: 2 },
-  newlywed: { commute: 2, cost: 2, service: 3, safety: 2 },
-  family: { commute: 1, cost: 2, service: 4, safety: 3 },
-  senior: { commute: 1, cost: 2, service: 4, safety: 4 }
-};
 const VOICE_LISTENING_MAX_MS = 18000;
 const VOICE_SILENCE_SETTLE_MS = 3000;
-let agentHintTimer = null;
 
 const state = {
   neighborhoods: [],
@@ -167,6 +139,11 @@ const state = {
   budget: 0,
   budgetMode: "monthly",
   persona: "single",
+  commuteMode: DEFAULT_ROUTE_TRANSPORT_MODE,
+  preferMedical: false,
+  preferEducation: false,
+  matchOffset: 0,
+  fullyCovered: 0,
   apiMeta: null,
   apiOnline: false,
   isLoading: false,
@@ -177,7 +154,6 @@ const state = {
   refreshTimer: null,
   requestId: 0,
   routeRequestId: 0,
-  ruleSummaryRouteRequestId: 0,
   map: null,
   locationSearch: {
     target: "main",
@@ -196,12 +172,6 @@ const state = {
     error: "",
     focusMap: false,
     transportMode: DEFAULT_ROUTE_TRANSPORT_MODE
-  },
-  ruleSummaryRoute: {
-    selectedId: null,
-    isLoading: false,
-    result: null,
-    error: ""
   },
   mapMode: "normal",
   sunlightMinutes: currentDayMinutes(),
@@ -287,7 +257,6 @@ const state = {
     maxTimer: null,
     errorStatus: ""
   },
-  showAllCards: false,
   evidenceRendered: false,
   detailPanelOpen: false,
   detailSubpanelTab: "matching",
@@ -394,10 +363,10 @@ const areaAddressDefaults = {
 };
 
 const scoreTips = {
-  commute: "목적지까지의 대중교통 통근시간을 반영한 점수",
-  cost: "선택한 예산 기준 대비 추정 가격을 반영한 주거비 점수",
-  service: "의료·교통·생활편의·교육·여가복지·복지시설을 가구 유형별 비중으로 합산한 생활 SOC 점수",
-  safety: "치안·환경 접근성과 단지 전세 위험 신호를 결합한 안전 점수"
+  commute: "선택한 이동 수단으로 목적지까지 걸리는 예상 시간",
+  cost: "예산과 기준 생활권의 전월세 중앙값을 비교한 점수",
+  service: "기준 생활권의 병원·학교 접근성",
+  safety: "기준 생활권에서 공원까지의 거리"
 };
 
 const nodes = {
@@ -427,6 +396,10 @@ const nodes = {
   resetButton: document.querySelector("#resetButton"),
   cards: document.querySelector("#cards"),
   toggleCards: document.querySelector("#toggleCards"),
+  previousCards: document.querySelector("#previousCards"),
+  preferMedical: document.querySelector("#preferMedical"),
+  preferEducation: document.querySelector("#preferEducation"),
+  matchWeightNote: document.querySelector("#matchWeightNote"),
   resultSummary: document.querySelector("#resultSummary"),
   sidebarResizeHandle: document.querySelector("#sidebarResizeHandle"),
   mapCanvas: document.querySelector("#mapCanvas"),
@@ -599,8 +572,8 @@ function directlyMentionedVoiceAxes(value) {
   const axisPatterns = {
     commute: /통근|출퇴근|출근|퇴근|교통|역세권|지하철|버스|회사|직장/,
     cost: /주거비|예산|가격|월세|전세|매매|보증금|관리비|가성비|저렴|싼|쌌/,
-    service: /생활\s*soc|생활soc|soc|생활권|인프라|편의|편의점|마트|병원|학교|공원|상권/,
-    safety: /안전|치안|cctv|씨씨티비|전세\s*사기|깡통|위험|밤길|보증보험/
+    service: /생활시설|생활권|병원|학교|의료|교육/,
+    safety: /공원|산책|녹지/
   };
   return WEIGHT_AXES.filter((key) => (
     axisPatterns[key].test(text) || axisPatterns[key].test(compactText)
@@ -661,18 +634,6 @@ function scoreVoiceWeights(transcript) {
     });
   });
 
-  if (/아이|자녀|초등|유치|학교|교육/.test(searchableText)) {
-    scores.service += 2;
-    scores.safety += 1;
-  }
-  if (/부모님|어르신|노인|병원|의료|복지/.test(searchableText)) {
-    scores.service += 2;
-    scores.safety += 1;
-  }
-  if (/전세\s*사기|깡통|보증금|위험/.test(searchableText)) {
-    scores.safety += 2;
-    scores.cost += 1;
-  }
   if (/제일|가장|최우선|우선|중요|먼저|신경/.test(searchableText)) {
     WEIGHT_AXES.forEach((key) => {
       if (scores[key] > 0) scores[key] += 1;
@@ -681,21 +642,14 @@ function scoreVoiceWeights(transcript) {
   if (/상관\s*없|괜찮|덜\s*중요|포기|낮춰|줄여/.test(searchableText)) {
     if (/통근|출퇴근|회사|교통|역/.test(searchableText)) scores.commute = Math.max(0, scores.commute - 2);
     if (/가격|예산|월세|전세|비용|돈/.test(searchableText)) scores.cost = Math.max(0, scores.cost - 2);
-    if (/생활|편의|병원|학교|마트|공원/.test(searchableText)) scores.service = Math.max(0, scores.service - 2);
-    if (/안전|치안|위험|환경|조용/.test(searchableText)) scores.safety = Math.max(0, scores.safety - 2);
+    if (/생활|병원|학교/.test(searchableText)) scores.service = Math.max(0, scores.service - 2);
+    if (/공원|산책|녹지/.test(searchableText)) scores.safety = Math.max(0, scores.safety - 2);
   }
 
   WEIGHT_AXES.forEach((key) => {
     scores[key] = Math.min(scores[key], 10);
   });
   return scores;
-}
-
-function fallbackVoiceScores(transcript) {
-  if (!String(transcript || "").trim()) return null;
-  return {
-    ...(VOICE_PERSONA_FALLBACK_SCORES[state.persona] || VOICE_PERSONA_FALLBACK_SCORES.single)
-  };
 }
 
 function roundedWeightsFromScores(scores) {
@@ -732,6 +686,11 @@ function voiceWeightSummary(weights) {
 }
 
 function applyVoiceWeights(transcript) {
+  if (/치안|안전|위험|사기|깡통|등기|범죄|경찰|보증보험|cctv|씨씨티비/.test(normalizeVoiceIntentText(transcript))) {
+    state.voiceWeights.status = "치안과 전세 위험은 추천 점수에 포함하지 않습니다. 주변 시설과 전세 점검에서 확인하세요.";
+    renderControls();
+    return;
+  }
   if (isBalancedVoiceIntent(transcript)) {
     state.weights = { commute: 25, cost: 25, service: 25, safety: 25 };
     syncWeightInputs();
@@ -749,18 +708,13 @@ function applyVoiceWeights(transcript) {
     return;
   }
 
-  let scores = scoreVoiceWeights(transcript);
-  let usedFallback = false;
-  if (!WEIGHT_AXES.some((key) => Number(scores[key] || 0) > 0)) {
-    scores = fallbackVoiceScores(transcript);
-    usedFallback = Boolean(scores);
-  }
+  const scores = scoreVoiceWeights(transcript);
   const weights = roundedWeightsFromScores(scores);
   if (!weights) {
     const spoken = String(transcript || "").trim();
     state.voiceWeights.status = spoken
-      ? `인식: ${spoken} → 기준 미확인 (통근·예산·생활·안전 키워드 필요)`
-      : "음성 입력 없음 · 통근·예산·생활·안전 기준 재입력 필요";
+      ? `인식: ${spoken} → 기준 미확인 (통근·예산·생활시설·공원 키워드 필요)`
+      : "음성 입력 없음 · 통근·예산·생활시설·공원 기준 재입력 필요";
     renderControls();
     return;
   }
@@ -995,7 +949,7 @@ function normalizeSearchText(value = "") {
 
 function seoulDongPartsFromText(...values) {
   const compact = normalizeSearchText(values.filter(Boolean).join(" "));
-  const districtMatch = compact.match(/서울(?:특별시)?([가-힣]+구)/);
+  const districtMatch = compact.match(/서울(?:특별시|시)?([가-힣]+구)/);
   const tail = districtMatch ? compact.slice(districtMatch.index + districtMatch[0].length) : "";
   const dongMatch = districtMatch ? tail.match(/([가-힣]+동(?:\d가)?)/) : null;
   const roadMatch = districtMatch ? tail.match(/([가-힣0-9]+(?:대로|로|길)(?:\d+길)?)/) : null;
@@ -1173,6 +1127,7 @@ function locationSearchNodes(target = "main") {
 }
 
 function locationSuggestionInputValue(item = {}) {
+  if (item.source === "local_station") return item.label;
   return item.address || item.label || "";
 }
 
@@ -1498,6 +1453,10 @@ function buildRecommendationQuery() {
     destinationAddress: destinationLocation?.address || state.destinationQuery.trim(),
     budgetMode: state.budgetMode,
     persona: state.persona,
+    commuteMode: state.commuteMode,
+    preferMedical: state.preferMedical,
+    preferEducation: state.preferEducation,
+    offset: state.matchOffset,
     commuteWeight: state.weights.commute,
     costWeight: state.weights.cost,
     serviceWeight: state.weights.service,
@@ -1522,16 +1481,6 @@ function haversineKm(aLat, aLng, bLat, bLng) {
   const h = Math.sin(deltaPhi / 2) ** 2
     + Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) ** 2;
   return radius * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-}
-
-function stableFactor(seed, minimum, maximum) {
-  let hash = 2166136261;
-  for (const character of String(seed || "apartment")) {
-    hash ^= character.charCodeAt(0);
-    hash = Math.imul(hash, 16777619);
-  }
-  const ratio = (hash >>> 0) / 4294967295;
-  return minimum + (maximum - minimum) * ratio;
 }
 
 function nearestNeighborhoodForApartment(apartment) {
@@ -1567,174 +1516,131 @@ function socCountFromAliases(sources, aliases) {
   return { count: 0, hasValue: false };
 }
 
-function scoreFromFacilityCount(count, targetCount) {
-  return clamp(45 + Math.min(Math.max(count, 0) / Math.max(targetCount, 1), 1) * 55);
+function matchDefaultWeights(persona = state.persona, mode = state.commuteMode) {
+  const weights = { ...PERSONA_DEFAULT_WEIGHTS[persona] };
+  if (mode === "transit") {
+    weights.commute += 5;
+    weights.cost -= 5;
+  }
+  return weights;
 }
 
-function socCategoryScoresFor(area) {
-  const baseScore = clamp(numericFrom(area.serviceScore ?? area.socScore, 70));
-  const soc = area.socSummary || {};
-  const evidence = area.evidence || {};
-  const counts = soc.counts || {};
-  const categoryCounts = soc.categoryCounts || soc.countsByCategory || evidence.socCategoryCounts || {};
-  const categoryScores = soc.categoryScores || area.socCategoryScores || evidence.socCategoryScores || {};
-
-  return Object.fromEntries(Object.entries(SOC_CATEGORY_DEFINITIONS).map(([key, definition]) => {
-    const explicitScore = categoryScores[key];
-    if (explicitScore != null && explicitScore !== "") {
-      return [key, Math.round(clamp(numericFrom(explicitScore, baseScore)))];
-    }
-    if (key === "transport") {
-      return [key, Math.round(clamp(numericFrom(area.transitScore, baseScore)))];
-    }
-    const { count, hasValue } = socCountFromAliases([categoryCounts, counts, evidence.socCounts], definition.aliases);
-    return [
-      key,
-      Math.round(hasValue ? scoreFromFacilityCount(count, definition.targetCount) : baseScore)
-    ];
-  }));
+function requestedMatchWeights() {
+  return WEIGHT_AXES.some((key) => state.weights[key]) ? state.weights : matchDefaultWeights();
 }
 
-function personaSocWeights(persona = state.persona) {
-  return SOC_PERSONA_WEIGHTS[persona] || SOC_PERSONA_WEIGHTS.single;
-}
-
-function computePersonaSocScore(area, persona = state.persona) {
-  const categoryScores = socCategoryScoresFor(area);
-  const weights = personaSocWeights(persona);
-  const totalWeight = Object.values(weights).reduce((sum, value) => sum + Number(value), 0) || 100;
-  const weighted = Object.entries(weights).reduce((sum, [key, weight]) => {
-    return sum + numericFrom(categoryScores[key], 70) * Number(weight);
+function weightedMatchScore(scores, weights) {
+  const active = Object.entries(weights).filter(([key, weight]) => weight && Number.isFinite(scores[key]));
+  const sum = active.reduce((acc, [, weight]) => acc + weight, 0);
+  const effectiveWeights = Object.fromEntries(Object.keys(weights).map((key) => [key, 0]));
+  if (!sum) return { total: null, effectiveWeights };
+  const points = active.reduce((acc, [key, weight]) => {
+    effectiveWeights[key] = 100 * weight / sum;
+    return acc + scores[key] * weight;
   }, 0);
-  return {
-    score: Math.round(clamp(weighted / totalWeight)),
-    categoryScores,
-    weights
-  };
+  return { total: Math.round(points / sum), effectiveWeights };
 }
 
-function socSummaryTextFor(area, persona = state.persona, limit = 3) {
-  const scoring = {
-    categoryScores: area.socCategoryScores || computePersonaSocScore(area, persona).categoryScores,
-    weights: area.socPersonaWeights || personaSocWeights(persona)
-  };
-  return Object.keys(SOC_CATEGORY_DEFINITIONS)
-    .filter((key) => Number(scoring.weights[key]) > 0)
-    .sort((a, b) => Number(scoring.weights[b]) - Number(scoring.weights[a]))
-    .slice(0, limit)
-    .map((key) => `${SOC_CATEGORY_DEFINITIONS[key].label} ${formatNumber(scoring.categoryScores[key])}점`)
-    .join(" · ");
+function matchingFacilities(area) {
+  const summary = area.socSummary || {};
+  const nearest = summary.nearestFacilities || {};
+  const schools = [nearest.school, ...(summary.sampleFacilities || [])]
+    .filter((item) => item && (item.category || "school") === "school"
+      && /(초등|중|고등)학교$/.test(item.name) && Number.isFinite(item.distanceMeters) && item.distanceMeters >= 0)
+    .sort((a, b) => a.distanceMeters - b.distanceMeters);
+  const facilities = { medical: nearest.hospital || null, education: schools[0] || null, park: nearest.park || null };
+  const radius = summary.radiusMeters;
+  const scores = Object.fromEntries(Object.entries(facilities).map(([key, facility]) => {
+    const meters = facility?.distanceMeters;
+    const score = Number.isFinite(meters) && meters >= 0 && radius > 0
+      ? Math.round(clamp(100 * (1 - meters / radius))) : null;
+    return [key, score];
+  }));
+  const weights = { medical: state.preferMedical ? 3 : 1, education: state.preferEducation ? 2 : 1 };
+  return { facilities, scores, weights, service: weightedMatchScore(scores, weights).total };
 }
 
-function scoreApartmentCandidate(apartment) {
+// The same area medians, distances and missing-value policy as matching_scores in the API.
+function scoreApartmentCandidate(apartment, destination = currentDestinationCoordinates()) {
   const area = nearestNeighborhoodForApartment(apartment);
-  const pricePreview = apartment.pricePreview || {};
-  const marketFactor = stableFactor(`${apartment.id}:market`, 0.92, 1.16);
-  const monthlyRent = Math.round(Number(area.rentMonthly10k || 65) * marketFactor);
-  const deposit = Math.round(Number(area.deposit10k || 1000) * stableFactor(`${apartment.id}:deposit`, 0.85, 1.3));
-  const jeonse = Number(pricePreview.jeonse10k) || Math.round(Number(area.jeonse10k || 26000) * marketFactor);
-  const sale = Number(pricePreview.sale10k) || Math.round(jeonse / stableFactor(`${apartment.id}:ratio`, 0.55, 0.72));
-  const budgetTarget = budgetTargetValue({
-    rentMonthly10k: monthlyRent,
-    monthlyRent10k: monthlyRent,
-    jeonse10k: jeonse,
-    sale10k: sale,
-    pricePreview
-  }, state.budgetMode);
-  const destination = currentDestinationCoordinates();
-  const areaMinutes = Number(area.commuteMinutes?.[state.destination] || 60);
-  const apartmentDistance = haversineKm(apartment.lat, apartment.lng, destination.lat, destination.lng);
-  const areaDistance = haversineKm(area.lat, area.lng, destination.lat, destination.lng);
-  const minutes = Math.round(clamp(areaMinutes + (apartmentDistance - areaDistance) * 2.2, 10, 120));
-  const commuteScore = clamp(105 - minutes * 1.18);
-  const costScore = costScoreForBudget(budgetTarget, state.budget, state.budgetMode);
-  const neighborhoodSafety = Number(area.safetyScore || 70) * 0.58 + Number(area.carbonScore || 70) * 0.42;
-  const propertySafety = 100 - Number(pricePreview.riskScore || 0);
-  const socScoring = computePersonaSocScore(area, state.persona);
+  const km = haversineKm(apartment.lat, apartment.lng, destination.lat, destination.lng);
+  const minutes = !Number.isFinite(km) || apartment.lat == null || apartment.lng == null ? null
+    : state.commuteMode === "car" ? Math.max(5, Math.round(4 + 2.5 * km)) : Math.max(12, Math.round(10 + 2.9 * km));
+  const district = String(apartment.district || "").replace(/^서울(?:특별시)?\s*/, "");
+  const priceArea = state.neighborhoods.find(({ evidence }) => !evidence?.rentFallbackUsed
+    && evidence?.rentDistrict === district && evidence.rentDongs?.includes(apartment.dong)) || {};
+  const target = budgetTargetValue(priceArea) || null;
+  const distance = haversineKm(apartment.lat, apartment.lng, area.lat, area.lng) * 1000;
+  const inRange = apartment.lat != null && apartment.lng != null && distance <= area.socSummary?.radiusMeters;
+  const soc = matchingFacilities(inRange ? area : {});
   const adjusted = {
-    commute: clamp(commuteScore),
-    cost: clamp(costScore),
-    service: socScoring.score,
-    safety: clamp(neighborhoodSafety * 0.85 + propertySafety * 0.15)
+    commute: minutes == null ? null : Math.max(0, 100 - minutes),
+    cost: costScoreForBudget(target, state.budget),
+    service: soc.service,
+    safety: soc.scores.park
   };
-  const totalWeight = Object.values(state.weights).reduce((sum, value) => sum + Number(value), 0) || 100;
-  const weighted = Object.keys(state.weights).reduce((sum, key) => sum + adjusted[key] * state.weights[key], 0);
-  const dataConfidence = (Number(area.dataReadiness || 80) - 80) * 0.12;
-  const result = {
+  const weights = requestedMatchWeights();
+  const covered = WEIGHT_AXES.reduce((sum, key) => sum + (adjusted[key] == null ? 0 : weights[key]), 0);
+  return {
     ...apartment,
+    ...weightedMatchScore(adjusted, weights),
+    matchCoverage: 100 * covered / Object.values(weights).reduce((a, b) => a + b, 0),
+    matchPriceArea: target ? priceArea.name : null, matchFacilityArea: inRange ? area.name : null,
     propertyType: "apartment",
-    total: Math.round(clamp(weighted / totalWeight + dataConfidence)),
-    minutes,
-    adjusted: Object.fromEntries(Object.entries(adjusted).map(([key, value]) => [key, Math.round(value)])),
-    destination: state.destination,
-    destinationLabel: destinationDisplayLabel(),
-    destinationAddress: destinationAddressFor(),
+    minutes, adjusted, commuteMode: state.commuteMode,
     representativeAddress: apartment.address,
-    rentMonthly10k: monthlyRent,
-    deposit10k: deposit,
-    jeonse10k: Math.round(jeonse),
-    sale10k: Math.round(sale),
-    pricePreview,
-    transitScore: area.transitScore,
-    serviceScore: socScoring.score,
-    baseServiceScore: area.serviceScore,
-    socCategoryScores: socScoring.categoryScores,
-    socPersonaWeights: socScoring.weights,
-    safetyScore: area.safetyScore,
-    carbonScore: area.carbonScore,
-    dataReadiness: area.dataReadiness,
-    socSummary: area.socSummary,
-    safetyEnvSummary: area.safetyEnvSummary,
-    evidence: area.evidence,
-    livingArea: { id: area.id, name: area.name, station: area.station, district: area.district }
+    matchBudget10k: target, priceSourceMode: target ? "area_median" : "unavailable",
+    rentMonthly10k: priceArea.rentMonthly10k, deposit10k: priceArea.deposit10k,
+    jeonse10k: priceArea.jeonse10k, sale10k: apartment.pricePreview?.sale10k,
+    serviceScore: soc.service, socCategoryScores: soc.scores, socPersonaWeights: soc.weights,
+    matchFacilities: soc.facilities, socSummary: inRange ? area.socSummary : {},
+    safetyEnvSummary: inRange ? area.safetyEnvSummary : {},
+    evidence: inRange ? area.evidence : {},
+    livingArea: inRange ? { id: area.id, name: area.name, station: area.station, district: area.district, lat: area.lat, lng: area.lng } : {}
   };
-  return { ...result, reasonText: buildSpecificReason(result) };
 }
 
-function scoreNeighborhood(item) {
-  const minutes = Number(item.commuteMinutes?.[state.destination] || 60);
-  const commuteScore = clamp(105 - minutes * 1.18);
-  const costScore = costScoreForBudget(budgetTargetValue(item, state.budgetMode), state.budget, state.budgetMode);
-  const safetyEnvScore = Math.round(Number(item.safetyScore) * 0.58 + Number(item.carbonScore) * 0.42);
-  const socScoring = computePersonaSocScore(item, state.persona);
-  const adjusted = {
-    commute: clamp(commuteScore),
-    cost: clamp(costScore),
-    service: socScoring.score,
-    safety: clamp(safetyEnvScore)
+function matchingExplanationHtml(selected) {
+  const basis = selected.livingArea || {};
+  const weights = selected.effectiveWeights || {};
+  const facilities = selected.matchFacilities || {};
+  const radius = Number(selected.socSummary?.radiusMeters || 0);
+  const formula = selected.commuteMode === "transit" ? "10분 + 1km당 2.9분, 최소 12분" : "4분 + 1km당 2.5분, 최소 5분";
+  const target = selected.matchBudget10k;
+  const areaDistance = haversineKm(selected.lat, selected.lng, basis.lat, basis.lng);
+  const distanceText = Number.isFinite(areaDistance) ? ` (단지에서 직선 ${areaDistance.toFixed(1)}km)` : "";
+  const facilityText = (key) => {
+    const item = facilities[key];
+    return item && selected.socCategoryScores?.[key] != null
+      ? `${escapeHtml(item.name)} ${formatNumber(item.distanceMeters)}m` : "자료 없음";
   };
-
-  const totalWeight = Object.values(state.weights).reduce((sum, value) => sum + Number(value), 0) || 100;
-  const weighted =
-    adjusted.commute * state.weights.commute +
-    adjusted.cost * state.weights.cost +
-    adjusted.service * state.weights.service +
-    adjusted.safety * state.weights.safety;
-
-  const dataConfidence = (Number(item.dataReadiness || 80) - 80) * 0.12;
-  const total = clamp(weighted / totalWeight + dataConfidence);
-
-  return {
-    ...item,
-    total: Math.round(total),
-    minutes,
-    adjusted: {
-      commute: Math.round(adjusted.commute),
-      cost: Math.round(adjusted.cost),
-      service: Math.round(adjusted.service),
-      safety: Math.round(adjusted.safety)
-    },
-    serviceScore: socScoring.score,
-    baseServiceScore: item.serviceScore,
-    socCategoryScores: socScoring.categoryScores,
-    socPersonaWeights: socScoring.weights,
-    destination: state.destination,
-    destinationLabel: destinationDisplayLabel(),
-    destinationScoringLabel: destinationScoringLabel(),
-    destinationAddress: destinationAddressFor(),
-    representativeAddress: representativeAddressFor(item),
-    reasonText: buildSpecificReason({ ...item, minutes })
-  };
+  const names = { commute: "통근", cost: "주거비", service: "생활시설", safety: "공원 접근" };
+  const terms = WEIGHT_AXES.filter((key) => weights[key] > 0)
+    .map((key) => `${names[key]} ${selected.adjusted[key]} × ${Number(weights[key].toFixed(1))}%`);
+  const missing = WEIGHT_AXES.filter((key) => selected.adjusted[key] == null).map((key) => names[key]);
+  const gap = target > state.budget ? ` · 예산보다 ${formatBudgetValue(target - state.budget)} 높음` : "";
+  const schoolWeight = selected.socPersonaWeights?.education || 1;
+  const hospitalWeight = selected.socPersonaWeights?.medical || 1;
+  return `<div class="match-explanation">
+    ${target && selected.matchPriceArea === selected.matchFacilityArea
+      ? `<p>${escapeHtml(selected.matchPriceArea)} 생활권 기준${distanceText}${gap}</p>`
+      : `${target ? `<p>주거비 기준은 ${escapeHtml(selected.matchPriceArea)} 생활권${gap}</p>` : ""}
+         ${selected.matchFacilityArea ? `<p>시설 기준은 ${escapeHtml(selected.matchFacilityArea)} 생활권 중심${distanceText}</p>` : ""}`}
+    ${selected.matchCoverage < 100 ? `<p>선택한 비중 중 ${Number(selected.matchCoverage.toFixed(1))}%만 계산에 반영했습니다.</p>` : ""}
+    <details class="match-method">
+      <summary>추천 점수 계산 근거</summary>
+      <p>선택한 비중에서 자료가 있는 비율이 높은 단지를 먼저 보여주고, 비율이 같으면 점수순으로 정렬합니다.</p>
+      <p>${terms.length ? `${terms.join(" + ")} ≈ ${selected.total}점` : "선택한 항목의 자료가 없어 계산할 수 없습니다."}</p>
+      ${missing.length ? `<p>자료 부족으로 제외한 항목은 ${missing.join(", ")}입니다.</p>` : ""}
+      <ul>
+        <li>통근은 단지와 목적지 사이의 직선거리로 추정합니다. ${formula}입니다. 100점에서 1분당 1점을 뺍니다.</li>
+        <li>단지의 구·동이 포함된 서울시 2025년 전월세 거래 중앙값(15~85㎡)이 예산 이하면 100점, 초과하면 1%당 2점을 뺍니다. 단지별 호가와 다를 수 있습니다.</li>
+        <li>병원 · ${facilityText("medical")}<br>초·중·고 · ${facilityText("education")}<br>공원 · ${facilityText("park")}</li>
+        <li>단지가 집계 반경 안에 있을 때만 생활권 중심에서 가장 가까운 표본 시설까지의 거리를 씁니다. ${radius ? `0m에서 100점, ${formatNumber(radius)}m에서 0점입니다.` : ""} 병원과 학교의 비율은 ${hospitalWeight} 대 ${schoolWeight}이며 자료가 있는 시설만 반영합니다.</li>
+      </ul>
+      <p>점수 범위는 0~100점입니다. 치안과 전세 위험은 점수와 별도로 확인하세요.</p>
+    </details>
+  </div>`;
 }
 
 function enrichRecommendationResult(item) {
@@ -1752,14 +1658,21 @@ function enrichRecommendationResult(item) {
 }
 
 function calculateFallback() {
-  return state.apartmentCandidates
-    .map(scoreApartmentCandidate)
-    .sort((a, b) => b.total - a.total || budgetTargetValue(a) - budgetTargetValue(b) || a.name.localeCompare(b.name))
-    .slice(0, MATCH_RESULT_LIMIT);
+  const destination = currentDestinationCoordinates();
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const scored = state.apartmentCandidates.map((apartment) => scoreApartmentCandidate(apartment, destination));
+  state.fullyCovered = scored.filter((item) => item.matchCoverage === 100).length;
+  return scored
+    .sort((a, b) => b.matchCoverage - a.matchCoverage || (b.total ?? -1) - (a.total ?? -1)
+      || (a.effectiveWeights.cost ? a.matchBudget10k : Infinity) - (b.effectiveWeights.cost ? b.matchBudget10k : Infinity)
+      || compare(a.name, b.name) || compare(a.id, b.id))
+    .slice(state.matchOffset, state.matchOffset + MATCH_RESULT_LIMIT)
+    .map(enrichRecommendationResult);
 }
 
 async function refreshRecommendations() {
   const requestId = ++state.requestId;
+  document.getElementById("complexSearch").value = "";
   cancelApartmentLayerWork();
   state.isLoading = true;
   state.hasMatched = true;
@@ -1775,6 +1688,7 @@ async function refreshRecommendations() {
       const payload = await fetchJson(`/api/apartment-recommendations?${buildRecommendationQuery().toString()}`);
       if (requestId !== state.requestId) return;
       state.apiMeta = payload.meta || state.apiMeta;
+      state.fullyCovered = payload.meta?.fullyCovered ?? 0;
       if (payload.meta?.destinationLocation?.lat != null && payload.meta?.destinationLocation?.lng != null) {
         state.destinationLocation = {
           label: payload.meta.destinationLabel || state.destinationQuery.trim() || payload.meta.destinationLocation.label || "목적지",
@@ -1804,6 +1718,7 @@ async function refreshRecommendations() {
         state.map.fitted = false;
       }
       render();
+      nodes.cards.closest(".recommendation")?.scrollIntoView({ block: "start" });
     }
   }
 }
@@ -1816,7 +1731,7 @@ function scheduleRefresh(delay = 140) {
   state.matchValidationMessage = "";
   state.results = [];
   state.selectedId = null;
-  state.showAllCards = false;
+  state.matchOffset = 0;
   state.detailPanelOpen = false;
   state.detailSubpanelTab = "matching";
   state.evidenceRendered = false;
@@ -2055,10 +1970,11 @@ function initializeLeafletMap() {
         spiderfyDistanceMultiplier: 1.25,
         iconCreateFunction(cluster) {
           const count = cluster.getChildCount();
+          const grade = reviewMap.highest(cluster.getAllChildMarkers().map(m => m.options.reviewGrade));
           const size = clusterMarkerSize(count, { min: 36, max: 88 });
           return L.divIcon({
             className: "mv-cluster-icon-wrapper",
-            html: `<span class="mv-cluster-icon" style="--cluster-size:${size}px"><strong>${formatNumber(count)}</strong></span>`,
+            html: `<span class="mv-cluster-icon" style="--cluster-size:${size}px"><strong>${formatNumber(count)}</strong>${reviewMap.clusterDot(grade)}</span>`,
             iconSize: [size, size],
             iconAnchor: [size / 2, size / 2]
           });
@@ -2076,10 +1992,11 @@ function initializeLeafletMap() {
         spiderfyDistanceMultiplier: 1.3,
         iconCreateFunction(cluster) {
           const count = cluster.getChildCount();
+          const grade = reviewMap.highest(cluster.getAllChildMarkers().map(m => m.options.reviewGrade));
           const size = clusterMarkerSize(count, { min: 36, max: 96 });
           return L.divIcon({
             className: "apt-cluster-wrapper",
-            html: `<span class="apt-cluster" style="--cluster-size:${size}px"><strong>${formatNumber(count)}</strong></span>`,
+            html: `<span class="apt-cluster" style="--cluster-size:${size}px"><strong>${formatNumber(count)}</strong>${reviewMap.clusterDot(grade)}</span>`,
             iconSize: [size, size],
             iconAnchor: [size / 2, size / 2]
           });
@@ -2833,7 +2750,8 @@ function rebuildSunlight3dCity(center, candidates) {
       sunlight3d.buildingMeshes.push(building);
     }
 
-    const rank = state.results.findIndex((result) => result.id === item.id) + 1;
+    const position = state.results.findIndex((result) => result.id === item.id);
+    const rank = position < 0 ? 0 : state.matchOffset + position + 1;
     const label = createSunlight3dApartmentLabel(item, rank, isSelected, baseX, baseZ, maxHeight);
     group.add(label);
     sunlight3d.buildingMeshes.push(label);
@@ -2898,7 +2816,6 @@ function syncSunlight3dView({ rebuild = false } = {}) {
     return;
   }
 
-  dismissAgentHint();
   nodes.sunlight3dCanvas.hidden = false;
   nodes.mapCanvas.classList.add("is-hidden-for-3d");
   if (!window.THREE && !sunlight3d.failed) {
@@ -3348,15 +3265,15 @@ function infrastructureSamplesFor(selected, category) {
   const meta = INFRASTRUCTURE_CATEGORY_META[category] || {};
   if (meta.source === "soc") {
     const liveSamples = liveInfrastructureDataFor(selected)?.categories?.[category]?.samples;
-    if (Array.isArray(liveSamples) && liveSamples.length) return liveSamples;
+    if (Array.isArray(liveSamples)) return liveSamples;
   }
   if (category === "cctv") {
     const liveSamples = liveCctvDataFor(selected)?.samples;
-    if (Array.isArray(liveSamples) && liveSamples.length) return liveSamples;
+    if (Array.isArray(liveSamples)) return liveSamples;
   }
   if (meta.source === "safety" && ["police", "green"].includes(category)) {
     const liveSamples = liveSafetyDataFor(selected)?.categories?.[category]?.samples;
-    if (Array.isArray(liveSamples) && liveSamples.length) return liveSamples;
+    if (Array.isArray(liveSamples)) return liveSamples;
   }
   const soc = selected.socSummary || {};
   const safety = selected.safetyEnvSummary || {};
@@ -3373,14 +3290,10 @@ function infrastructureSamplesFor(selected, category) {
         description: airDescription(liveAir),
         lat: liveAir.nearest?.lat,
         lng: liveAir.nearest?.lng,
-        distanceMeters: liveAir.nearest?.distanceMeters ?? 900
+        distanceMeters: liveAir.nearest?.distanceMeters
       }];
     }
-    return [{
-      category: "air",
-      name: safety.airStation || "대기측정소",
-      distanceMeters: 900
-    }];
+    return [];
   }
   const summary = meta.source === "safety" ? safety : soc;
   const categoryKeys = SOC_CATEGORY_DEFINITIONS[category]?.aliases || [category];
@@ -3389,14 +3302,10 @@ function infrastructureSamplesFor(selected, category) {
     .slice(0, 8);
 }
 
-function facilityLatLng(selected, facility, category, index) {
-  if (Number.isFinite(Number(facility?.lat)) && Number.isFinite(Number(facility?.lng))) {
-    return [Number(facility.lat), Number(facility.lng)];
-  }
-  const distance = Number(facility?.distanceMeters || 450);
-  const categoryOrder = Object.keys(INFRASTRUCTURE_CATEGORY_META).indexOf(category);
-  const bearing = ((categoryOrder + 1) * 47 + index * 31) % 360;
-  return offsetLatLng(Number(selected.lat), Number(selected.lng), distance, bearing);
+// Never invent a direction for a facility that has only a distance in the sample.
+function hasFacilityCoordinates(facility) {
+  const {lat, lng} = facility || {};
+  return Number(lat) >= 33 && Number(lat) <= 39 && Number(lng) >= 124 && Number(lng) <= 132;
 }
 
 function infrastructureIcon(category) {
@@ -3441,8 +3350,8 @@ function renderInfrastructureMarkers(bounds = []) {
   if (!samples.length) return;
 
   const markerBounds = [];
-  samples.forEach((facility, index) => {
-    const latLng = facilityLatLng(selected, facility, category, index);
+  samples.filter(hasFacilityCoordinates).forEach((facility) => {
+    const latLng = [Number(facility.lat), Number(facility.lng)];
     markerBounds.push(latLng);
     bounds.push(latLng);
     const distance = facility.distanceMeters != null ? formatDistance(facility.distanceMeters) : "거리 정보 없음";
@@ -3455,7 +3364,6 @@ function renderInfrastructureMarkers(bounds = []) {
         <strong>${escapeHtml(facility.name || INFRASTRUCTURE_CATEGORY_META[category].label)}</strong>
         <span>${escapeHtml(INFRASTRUCTURE_CATEGORY_META[category].label)} · ${escapeHtml(distance)}</span>
         ${facility.count ? `<small>CCTV ${formatNumber(facility.count)}대 집계점</small>` : ""}
-        ${facility.lat && facility.lng ? "" : "<small>거리 기반 추정 위치</small>"}
       </div>
     `, { className: "match-price-popup" }).addTo(state.map.infrastructureLayer);
   });
@@ -3499,23 +3407,8 @@ function renderLeafletMap() {
   const visibleResults = mapResultsForCurrentView();
   visibleResults.forEach((item, index) => {
     const selected = item.id === state.selectedId;
-    const marker = L.marker([item.lat, item.lng], {
-      icon: L.divIcon({
-        className: "mv-map-icon-wrapper",
-        html: `
-          <span class="property-price-marker${selected ? " is-selected" : ""}">
-            <span class="property-home-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false">
-                <path d="M4 11.2 12 4l8 7.2v8.1a.7.7 0 0 1-.7.7h-4.6v-5.4H9.3V20H4.7a.7.7 0 0 1-.7-.7v-8.1Z" fill="currentColor"/>
-              </svg>
-            </span>
-          </span>
-        `,
-        iconSize: [38, 44],
-        iconAnchor: [19, 41],
-        popupAnchor: [0, -38]
-      })
-    });
+    if (!Number.isFinite(item.lat) || !Number.isFinite(item.lng)) return;
+    const marker = L.marker([item.lat, item.lng], reviewMap.marker(item, selected));
 
     marker.on("click", () => selectApartmentMatch(item.id, { source: "map", openDetailPanel: true }));
     marker.addTo(markerLayer);
@@ -3630,7 +3523,14 @@ function isRouteSubpanelActive() {
 }
 
 function mapResultsForCurrentView() {
-  if (!isRouteSubpanelActive()) return state.results;
+  if (!isRouteSubpanelActive()) {
+    const selected = selectedDetailItem();
+    // A name search may select a complex outside the current results page.
+    if (state.hasMatched && state.detailPanelOpen && selected && !selectedMatchResult()) {
+      return [...state.results, selected];
+    }
+    return state.results;
+  }
   const selected = selectedMatchResult();
   return selected ? [selected] : [];
 }
@@ -3715,7 +3615,6 @@ function openApartmentFeatureDetail(feature) {
   state.selectedId = feature.id;
   state.detailPanelOpen = true;
   state.detailSubpanelTab = "matching";
-  state.showAllCards = false;
   render();
   selectProperty(feature.id);
 }
@@ -3767,6 +3666,7 @@ function districtApartmentGroups() {
     group.lat += lat;
     group.lng += lng;
     group.count += 1;
+    group.grade = reviewMap.highest([group.grade, reviewMap.gradeFor(item.id)]);
     groups.set(district, group);
   });
 
@@ -3795,7 +3695,7 @@ function renderDistrictApartmentClusters() {
         html: `
           <span class="district-cluster">
             <strong>${formatNumber(group.count)}</strong>
-            <span>${escapeHtml(group.district)}</span>
+            <span>${escapeHtml(group.district)}</span>${reviewMap.clusterDot(group.grade)}
           </span>
         `,
         iconSize: [148, 44],
@@ -3862,23 +3762,7 @@ function renderApartmentLayer() {
     }
 
     const selected = feature.id === state.property.selectedId;
-    const marker = L.marker([feature.lat, feature.lng], {
-      icon: L.divIcon({
-        className: "property-price-wrapper",
-        html: `
-          <span class="property-price-marker${selected ? " is-selected" : ""}">
-            <span class="property-home-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false">
-                <path d="M4 11.2 12 4l8 7.2v8.1a.7.7 0 0 1-.7.7h-4.6v-5.4H9.3V20H4.7a.7.7 0 0 1-.7-.7v-8.1Z" fill="currentColor"/>
-              </svg>
-            </span>
-          </span>
-        `,
-        iconSize: [38, 44],
-        iconAnchor: [19, 41],
-        popupAnchor: [0, -38]
-      })
-    });
+    const marker = L.marker([feature.lat, feature.lng], reviewMap.marker(feature, selected));
     marker
       .on("click", () => openApartmentFeatureDetail(feature))
       .addTo(layer);
@@ -3979,9 +3863,11 @@ function renderFallbackMap() {
     marker.style.left = `${x}%`;
     marker.style.top = `${y}%`;
     marker.style.setProperty("--size", `${18 + item.total / 5}px`);
-    marker.style.setProperty("--marker", markerColor(item.total));
-    marker.setAttribute("aria-label", item.name);
-    marker.innerHTML = `<span>${item.name}</span>`;
+    const grade = reviewMap.gradeFor(item.id);
+    marker.dataset.grade = grade;
+    marker.style.setProperty("--marker", "var(--review-color)");
+    marker.setAttribute("aria-label", `${item.name} · ${reviewMap.grades[grade]}`);
+    marker.innerHTML = `<span>${escapeHtml(item.name)}</span>`;
     marker.addEventListener("click", () => selectApartmentMatch(item.id, { source: "map", openDetailPanel: true }));
     nodes.mapCanvas.append(marker);
   });
@@ -4051,13 +3937,15 @@ function renderDetailSubpanelState() {
   apartmentPanel?.classList.toggle("has-property-dashboard", showingPropertyDashboard);
 
   if (nodes.subpanelMeta) {
-    nodes.subpanelMeta.textContent = selected ? "" : "매칭 결과 선택 필요";
+    nodes.subpanelMeta.textContent = selected ? representativeAddressFor(selected) : "";
   }
 }
 
 function activateDetailSubpanelTab(tab) {
   state.detailSubpanelTab = tab;
   renderDetailSubpanelState();
+  nodes.detailSubpanel.querySelector(".subpanel-scroll").scrollTop = 0;
+  if (tab === "listing") window.FitHomeListings?.refresh(state.property.detail);
   if (tab === "infrastructure") {
     renderInfrastructurePanel();
   }
@@ -4326,217 +4214,6 @@ function bindTrendCharts() {
   });
 }
 
-function latestRecord(records, predicate) {
-  return (Array.isArray(records) ? records : [])
-    .filter(predicate)
-    .sort((a, b) => {
-      const left = `${a.dealYear || ""}${String(a.dealMonth || "").padStart(2, "0")}${String(a.dealDay || "").padStart(2, "0")}`;
-      const right = `${b.dealYear || ""}${String(b.dealMonth || "").padStart(2, "0")}${String(b.dealDay || "").padStart(2, "0")}`;
-      return right.localeCompare(left);
-    })[0] || null;
-}
-
-function livePriceRecords(price = {}) {
-  const trade = price.molitLatestTradeRecord || latestRecord(
-    price.molitTradeRecords,
-    (item) => Number(item.amount10k || 0) > 0
-  );
-  const jeonse = price.molitLatestJeonseRecord || latestRecord(
-    price.molitRentRecords,
-    (item) => Number(item.deposit10k || 0) > 0 && !Number(item.monthlyRent10k || 0)
-  );
-  const monthly = price.molitLatestMonthlyRecord || latestRecord(
-    price.molitRentRecords,
-    (item) => Number(item.monthlyRent10k || 0) > 0
-  );
-  return { trade, jeonse, monthly };
-}
-
-function liveBudgetPrice(price = {}, mode = state.budgetMode) {
-  const liveStatus = price.liveStatus || {};
-  const records = livePriceRecords(price);
-  if (mode === "sale" && isLiveStatus(liveStatus.molitTrade) && records.trade) {
-    return { label: "매매 실거래가", value: Number(records.trade.amount10k || 0) };
-  }
-  if (mode === "jeonse" && isLiveStatus(liveStatus.molitRent) && records.jeonse) {
-    return { label: "전세 보증금", value: Number(records.jeonse.deposit10k || 0) };
-  }
-  if (mode === "monthly" && isLiveStatus(liveStatus.molitRent) && records.monthly) {
-    return { label: "월세", value: Number(records.monthly.monthlyRent10k || 0) };
-  }
-  return null;
-}
-
-function buildRuleBasedAiSummary(selected, detail) {
-  if (!selected || !detail) return null;
-  const strengths = [];
-  const neutral = [];
-  const cautions = [];
-  const route = state.ruleSummaryRoute.selectedId === selected.id
-    ? state.ruleSummaryRoute.result
-    : null;
-
-  if (
-    route?.provider === "tmap"
-    && route?.mode === "live_api"
-    && route?.transportMode === "car"
-  ) {
-    const minutes = Math.round(Number(route.summary?.totalMinutes || 0));
-    if (minutes > 0 && minutes <= RULE_SUMMARY_COMMUTE_THRESHOLD_MINUTES) {
-      strengths.push(`자차 통근 · 약 ${formatNumber(minutes)}분`);
-    } else if (minutes > RULE_SUMMARY_COMMUTE_THRESHOLD_MINUTES) {
-      cautions.push(`자차 통근 · 약 ${formatNumber(minutes)}분 (이동 부담)`);
-    }
-  }
-
-  const price = detail.price || {};
-  const actualPrice = liveBudgetPrice(price);
-  const budget = Number(state.budget || 0);
-  if (actualPrice?.value > 0 && budget > 0) {
-    const difference = Math.round(actualPrice.value - budget);
-    const priceText = formatBudgetValue(actualPrice.value, state.budgetMode);
-    const differenceText = formatBudgetValue(Math.abs(difference), state.budgetMode);
-    if (difference < 0) {
-      strengths.push(`${actualPrice.label} · ${priceText} (예산 대비 약 ${differenceText} 낮음)`);
-    } else if (difference === 0) {
-      neutral.push(`${actualPrice.label} · 예산과 동일 수준`);
-    } else {
-      cautions.push(`${actualPrice.label} · ${priceText} (예산 대비 약 ${differenceText} 높음)`);
-    }
-  }
-
-  // 전세가율은 서버가 같은 평형 12개월 중앙값으로 계산한 값만 쓴다. 화면이 최근 1건끼리 따로 나누면
-  // 위험 탭·리포트와 숫자가 달라지고, 부풀린 매매 한 건이 '장점'으로 보였다(전체 QA Astra-09).
-  const serverRatio = Number(price.jeonseRatio || 0);
-  if (price.saleLive && price.jeonseLive && price.areaMatched && serverRatio > 0) {
-    const basis = price.jeonseRatioBasis ? ` (${price.jeonseRatioBasis})` : "";
-    if (serverRatio < 80) {
-      neutral.push(`전세가율 ${formatPercent(serverRatio)}${basis} · 깡통전세 기준 80% 미만 (근저당·선순위 보증금 포함 부채비율 등기부 확인 필요)`);
-    } else {
-      cautions.push(`전세가율 ${formatPercent(serverRatio)}${basis} · 깡통전세 기준 80% 이상 (계약 전 추가 확인 필요)`);
-    }
-  }
-
-  if (!strengths.length && !neutral.length && !cautions.length) return null;
-  return {
-    headline: `${detail.name || selected.name || "선택 아파트"} · 확인된 API 데이터 기준`,
-    strengths,
-    neutral,
-    cautions
-  };
-}
-
-function renderAiSummaryCard(summary = {}) {
-  const sections = [
-    { label: "장점", items: summary.strengths || [] },
-    { label: "중립", items: summary.neutral || [] },
-    { label: "주의", items: summary.cautions || [] }
-  ].filter((section) => section.items.length);
-  return `
-    <section class="property-card ai-summary-card">
-      <div class="property-card-title">
-        <h4>AI 요약</h4>
-      </div>
-      <p class="ai-headline">${escapeHtml(summary.headline || "확인된 API 데이터 기준")}</p>
-      <div class="ai-summary-grid${sections.length === 3 ? " is-three" : ""}">
-        ${sections.map((section) => `
-          <div>
-            <strong>${escapeHtml(section.label)}</strong>
-            <ul>${section.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
-          </div>
-        `).join("")}
-      </div>
-    </section>
-  `;
-}
-
-function renderAiSummaryPendingCard() {
-  return `
-    <section class="property-card ai-summary-card ai-summary-card-pending">
-      <div class="property-card-title">
-        <h4>AI 요약</h4>
-        <span>실데이터 확인 중</span>
-      </div>
-      <p class="ai-headline">실거래 가격·자차 경로 조회 중</p>
-    </section>
-  `;
-}
-
-function renderAiSummaryEmptyCard() {
-  return `
-    <section class="property-card ai-summary-card">
-      <div class="property-card-title">
-        <h4>AI 요약</h4>
-      </div>
-      <p class="ai-headline">API 통근·가격 데이터 미확인 · 요약 항목 없음</p>
-    </section>
-  `;
-}
-
-function renderRiskSignals(risk) {
-  const signals = Array.isArray(risk?.signals) ? risk.signals : [];
-  return signals.map((item) => `
-    <li class="risk-signal ${riskTone(item.status)}">
-      <div>
-        <strong>${escapeHtml(item.label)}</strong>
-        <span>${escapeHtml(item.evidence)}</span>
-      </div>
-      <em>${escapeHtml(item.value)} · ${statusText(item.status)}</em>
-    </li>
-  `).join("");
-}
-
-function renderRiskSignalDetails(risk) {
-  const signals = Array.isArray(risk?.signals) ? risk.signals : [];
-  if (!signals.length) return "";
-  return `
-    <details class="risk-detail-toggle">
-      <summary>
-        <span class="risk-detail-open">세부 점검 보기 ▼</span>
-        <span class="risk-detail-close">세부 점검 접기 ▲</span>
-      </summary>
-      <ul class="risk-list">${renderRiskSignals(risk)}</ul>
-    </details>
-  `;
-}
-
-function renderContractChecklist(risk) {
-  const items = Array.isArray(risk?.contractChecklist) ? risk.contractChecklist : [];
-  if (!items.length) return `<div class="compare-empty">계약 전 확인 체크리스트 준비 중</div>`;
-  return `
-    <ul class="checklist-list">
-      ${items.map((item) => `
-        <li class="checklist-item priority-${escapeHtml(item.priority || "medium")}">
-          <div>
-            <strong>${escapeHtml(item.label)}</strong>
-            <span>${escapeHtml(item.reason)}</span>
-          </div>
-          <em>${escapeHtml(item.status)}</em>
-        </li>
-      `).join("")}
-    </ul>
-  `;
-}
-
-function renderGaptongVerdict(safeguard) {
-  const verdict = safeguard?.gaptong;
-  if (!verdict) return "";
-  return `
-    <div class="gaptong-verdict tone-${escapeHtml(verdict.verdictKey || "unknown")}">
-      <div class="gaptong-head">
-        <strong>깡통주택 위험 요약</strong>
-        <em>전세가율 ${formatPercent(verdict.ratioPct)} / 기준 ${formatPercent(verdict.thresholdPct)}</em>
-      </div>
-      <div class="gaptong-bar" role="img" aria-label="전세가율 ${formatPercent(verdict.ratioPct)}, 깡통주택 기준 ${formatPercent(verdict.thresholdPct)}">
-        <span class="gaptong-fill" style="width:${Math.min(100, Number(verdict.ratioPct) || 0)}%"></span>
-        <span class="gaptong-threshold" style="left:${Number(verdict.thresholdPct) || 80}%"></span>
-      </div>
-      <p class="gaptong-detail">${escapeHtml(verdict.detail || "")}</p>
-      <small class="property-note">${escapeHtml(verdict.basis || "")}</small>
-    </div>
-  `;
-}
-
 function renderBlindSpots(safeguard) {
   const rows = Array.isArray(safeguard?.blindSpots) ? safeguard.blindSpots : [];
   if (!rows.length) return "";
@@ -4784,7 +4461,7 @@ function renderAgentPanel() {
       : "";
     context.textContent = (target
       ? `${target.name} 기준 답변`
-      : "매칭 실행 또는 단지 선택 필요") + engine;
+      : "지도나 목록에서 먼저 단지를 선택하세요.") + engine;
   }
 
   const thread = document.querySelector("#agentThread");
@@ -4792,11 +4469,11 @@ function renderAgentPanel() {
     const intro = state.agent.messages.length
       ? ""
       : `<div class="agent-msg is-agent is-intro">
-           <p>가격·통근·전세 위험 신호 데이터 기준 답변 · 하단 질문 선택</p>
+           <p>관심 단지의 가격, 통근 경로, 전세 계약에 필요한 서류를 물어보세요.</p>
          </div>`;
     thread.innerHTML = intro
       + state.agent.messages.map(renderAgentMessage).join("")
-      + (state.agent.isLoading ? `<div class="agent-msg is-agent is-loading">근거 정리 중</div>` : "")
+      + (state.agent.isLoading ? `<div class="agent-msg is-agent is-loading">답변 준비 중</div>` : "")
       + (state.agent.error ? `<div class="agent-msg is-agent is-error">${escapeHtml(state.agent.error)}</div>` : "");
     thread.scrollTop = thread.scrollHeight;
   }
@@ -4813,7 +4490,6 @@ function renderAgentPanel() {
 }
 
 function openAgentPanel() {
-  dismissAgentHint();
   state.agent.open = true;
   renderAgentPanel();
   document.querySelector("#agentInput")?.focus();
@@ -4830,45 +4506,6 @@ function resetAgentConversation() {
   state.agent.followUps = [];
   state.agent.error = "";
   renderAgentPanel();
-}
-
-function dismissAgentHint() {
-  const launcher = document.querySelector("#agentLauncher");
-  document.querySelector(".agent-hint")?.remove();
-  if (agentHintTimer) {
-    window.clearTimeout(agentHintTimer);
-    agentHintTimer = null;
-  }
-  launcher?.classList.remove("is-hinting");
-  launcher?.classList.add("is-hinted");
-}
-
-function showAgentHint() {
-  const launcher = document.querySelector("#agentLauncher");
-  if (
-    !launcher
-    || state.agent.open
-    || state.bookmarks.panelOpen
-    || launcher.classList.contains("is-hinted")
-    || document.querySelector(".agent-hint")
-  ) return;
-
-  const hint = document.createElement("div");
-  hint.className = "agent-hint";
-  hint.innerHTML = `
-    <p><strong>AI Agent</strong><br>전세 안전성·계약 전 확인 서류 질의</p>
-    <button class="agent-hint-close" type="button" aria-label="AI Agent 안내 닫기">×</button>
-  `;
-
-  const rect = launcher.getBoundingClientRect();
-  hint.style.top = `${Math.round(rect.bottom + 12)}px`;
-  hint.style.right = `${Math.max(18, Math.round(window.innerWidth - rect.right))}px`;
-  hint.style.setProperty("--tail-right", `${Math.round(rect.width / 2)}px`);
-
-  launcher.classList.add("is-hinting");
-  launcher.insertAdjacentElement("afterend", hint);
-  hint.querySelector(".agent-hint-close")?.addEventListener("click", dismissAgentHint);
-  agentHintTimer = window.setTimeout(dismissAgentHint, 6500);
 }
 
 async function sendAgentMessage(question) {
@@ -4894,7 +4531,7 @@ async function sendAgentMessage(question) {
       await sendAgentMessageViaRules(target, text);
     }
   } catch (error) {
-    state.agent.error = `AI Agent 응답 실패: ${error.message}`;
+    state.agent.error = `답변을 불러오지 못했습니다. ${error.message}`;
   } finally {
     state.agent.isLoading = false;
     renderAgentPanel();
@@ -5039,26 +4676,24 @@ function bookmarkSummary(id) {
   const result = state.results.find((item) => item.id === id) || null;
   const candidate = state.apartmentCandidates.find((item) => item.id === id) || null;
   const price = detail?.price || {};
-  const lifestyle = detail?.lifestyle || {};
-  const risk = detail?.risk || {};
+
   return {
     id,
     name: detail?.name || result?.name || candidate?.name || "아파트",
     address: detail?.address || result?.address || candidate?.address || "",
     district: detail?.district || result?.district || candidate?.district || "",
     score: result?.total,
-    commuteMinutes: result?.minutes ?? candidate?.pricePreview?.commuteMinutes,
+    commuteMinutes: result?.minutes,
     sale10k: price.recentSale10k ?? result?.sale10k ?? candidate?.pricePreview?.sale10k,
     jeonse10k: price.recentJeonse10k ?? result?.jeonse10k ?? candidate?.pricePreview?.jeonse10k,
     monthlyRent10k: price.monthlyRent10k ?? result?.rentMonthly10k,
     monthlyDeposit10k: price.monthlyDeposit10k ?? result?.deposit10k,
     jeonseRatio: price.jeonseRatio ?? candidate?.pricePreview?.jeonseRatio,
-    riskLevel: risk.level || candidate?.pricePreview?.riskLevel || "",
-    riskLevelKey: risk.levelKey || candidate?.pricePreview?.riskLevelKey || "unknown",
+    reviewGrade: reviewMap.gradeFor(id),
     households: detail?.households ?? result?.households ?? candidate?.households,
     approvalYear: detail?.approvalYear ?? result?.approvalYear ?? candidate?.approvalYear,
-    serviceScore: lifestyle.serviceScore ?? result?.serviceScore,
-    safetyScore: lifestyle.safetyScore ?? result?.safetyScore
+    serviceScore: result?.adjusted.service,
+    safetyScore: result?.adjusted.safety
   };
 }
 
@@ -5084,10 +4719,10 @@ function renderBookmarkCompareTable() {
     { label: "추정 전세가", value: (item) => bookmarkValue(item.jeonse10k, formatMoney10k) },
     { label: "월세", value: (item) => bookmarkValue(item.monthlyRent10k, (value) => `${formatMoney10k(item.monthlyDeposit10k)} / 월 ${formatMoney10k(value)}`) },
     { label: "전세가율", value: (item) => bookmarkValue(item.jeonseRatio, formatPercent) },
-    { label: "위험도", value: (item) => item.riskLevel ? `<span class="risk-pill ${riskTone(item.riskLevelKey)}">${escapeHtml(item.riskLevel)}</span>` : "-" },
+    { label: "전세 점검 기록", value: (item) => reviewMap.badge(item.reviewGrade) },
     { label: "세대수·준공", value: (item) => `${bookmarkValue(item.households, (value) => `${formatNumber(value)}세대`)} · ${bookmarkValue(item.approvalYear, (value) => `${value}년`)}` },
-    { label: "생활 SOC", value: (item) => bookmarkValue(item.serviceScore, (value) => `${formatNumber(value)}점`) },
-    { label: "안전", value: (item) => bookmarkValue(item.safetyScore, (value) => `${formatNumber(value)}점`) }
+    { label: "생활시설", value: (item) => bookmarkValue(item.serviceScore, (value) => `${formatNumber(value)}점`) },
+    { label: "공원 접근", value: (item) => bookmarkValue(item.safetyScore, (value) => `${formatNumber(value)}점`) }
   ];
 
   return `
@@ -5151,8 +4786,7 @@ function renderBookmarkPanel() {
   nodes.bookmarkPanel.hidden = !state.bookmarks.panelOpen;
   document.body.classList.toggle("bookmark-panel-open", state.bookmarks.panelOpen);
   if (state.bookmarks.panelOpen) {
-    dismissAgentHint();
-  }
+    }
   if (!state.bookmarks.panelOpen) {
     nodes.bookmarkPanel.innerHTML = "";
     return;
@@ -5263,7 +4897,7 @@ async function askPropertyAgent(event) {
     const payload = await fetchJson(`/api/property-agent?${params.toString()}`);
     state.property.agentAnswer = payload.agent || null;
   } catch (error) {
-    state.property.agentError = `AI Agent 응답 실패: ${error.message}`;
+    state.property.agentError = `답변을 불러오지 못했습니다. ${error.message}`;
   } finally {
     state.property.agentLoading = false;
     renderPropertyDashboard();
@@ -5275,7 +4909,6 @@ function bindPropertyDashboardEvents() {
     button.addEventListener("click", () => handleClauseCopy(button));
   });
   bindTrendCharts();
-  bindAgentCtaEvents();
 }
 
 function bindPropertyAgentEvents() {
@@ -5283,23 +4916,6 @@ function bindPropertyAgentEvents() {
   document.querySelectorAll("[data-agent-property-id]").forEach((button) => {
     button.addEventListener("click", () => selectProperty(button.dataset.agentPropertyId));
   });
-}
-
-function bindAgentCtaEvents() {
-  document.querySelector("#openAgentFromDashboard")?.addEventListener("click", openAgentPanel);
-}
-
-function renderAgentCtaCard() {
-  return `
-    <section class="property-card wide agent-cta">
-      <div class="property-card-title">
-        <h4>AI Agent 질의응답</h4>
-        <span>근거 기반 설명</span>
-      </div>
-      <p class="property-note">전세 안전성·깡통 여부·확인 서류 질의</p>
-      <button id="openAgentFromDashboard" class="primary-button compact-button" type="button">AI Agent 질의</button>
-    </section>
-  `;
 }
 
 function renderPropertyDashboard() {
@@ -5430,44 +5046,29 @@ function renderJeonseRiskPanel() {
   }
 
   nodes.jeonseRiskContent.classList.add("has-property-detail");
-  const risk = detail.risk || {};
   const safeguard = detail.safeguard || {};
-  const section = (title, body, open = false) => `
-      <details class="property-card wide fh-fold" ${open ? "open" : ""}>
-        <summary>${title}</summary>
-        <div class="fh-fold-body">${body}</div>
-      </details>`;
+  const grade = reviewMap.gradeFor(detail.id);
+  const section = (title, body) => `<details class="fh-fold"><summary>${title}</summary><div class="fh-fold-body">${body}</div></details>`;
   nodes.jeonseRiskContent.innerHTML = `
-    <div class="property-grid">
-      <section class="property-card wide jeonse-risk-card">
-        <div class="property-card-title">
-          <h4>전세 위험 신호 점검</h4>
-        </div>
-        ${renderGaptongVerdict(safeguard)}
-        <div class="fh-report-cta">
-          <div>
-            <strong>상세 판정 리포트</strong>
-            <span>등기부 값 입력 시 LTV 기준 등급 판정 · 확인 요청·특약 포함</span>
-          </div>
-          <button type="button" class="fh-report-cta-button" data-open-report="${escapeHtml(detail.id)}">리포트 보기</button>
-        </div>
-        <p class="risk-summary">${escapeHtml(risk.disclaimer || "")}</p>
-        ${renderRiskSignalDetails(risk)}
-      </section>
-      ${section("계약 전 확인 체크리스트", renderContractChecklist(risk))}
-      ${section("정보 사각지대", `
-        ${renderBlindSpots(safeguard)}
-        <h5 class="safeguard-subtitle">임차인 직접 확인 항목 (다가구 확정일자 정보: 계약 전 임대인 동의 필요)</h5>
-        ${renderSelfServeChecks(safeguard)}
-        <h5 class="safeguard-subtitle">계약 전엔 임대인 동의가 필요한 것 · 거부당했을 때 (계약 후 임차인 예외 있음)</h5>
-        ${renderConsentChecks(safeguard)}`)}
-      ${section("대항력 확보 타임라인과 특약", `
-        ${renderTenancyTimeline(safeguard)}
-        <h5 class="safeguard-subtitle">공백을 막는 특약 문구</h5>
-        ${renderSpecialClauses(safeguard)}`)}
-      ${section("가까운 안전계약 컨설팅", renderSupportCenter(safeguard))}
-    </div>
-  `;
+    <section class="precheck">
+      <h3>계약 전 확인할 서류</h3>
+      <p>등기부에서 소유자와 담보 내역을 먼저 확인하세요. 같은 단지에서도 보증금과 권리관계에 따라 결과가 달라집니다.</p>
+      <p class="checked-brief" ${grade === "none" ? "hidden" : ""}>이 단지의 점검 기록 중 가장 높은 위험 등급 ${reviewMap.badge(grade)}</p>
+      <dl class="reason-list">
+        <dt>계약 상대와 선순위 권리</dt><dd>등기사항전부증명서</dd>
+        <dt>용도와 위반 여부</dt><dd>건축물대장</dd>
+        <dt>체납 여부</dt><dd>국세·지방세 납세증명서</dd>
+      </dl>
+      <div class="precheck-actions">
+        <button type="button" class="primary-button" data-open-report="${escapeHtml(detail.id)}">전세 점검 시작</button>
+        <button type="button" class="ghost-button" data-detail-tab="listing">매물별로 점검</button>
+      </div>
+      <p class="check-hint">단지 기준으로 시작하면 계약할 보증금을 직접 입력합니다.</p>
+      ${section("임대인 동의와 자료 요청", renderConsentChecks(safeguard))}
+      ${section("직접 확인이 필요한 사항", renderBlindSpots(safeguard) + renderSelfServeChecks(safeguard))}
+      ${section("계약과 잔금일에 확인할 특약", renderTenancyTimeline(safeguard) + renderSpecialClauses(safeguard))}
+      ${section("가까운 계약 상담 창구", renderSupportCenter(safeguard))}
+    </section>`;
   bindPropertyDashboardEvents();
 }
 
@@ -5493,6 +5094,7 @@ async function selectProperty(id) {
     if (requestId !== state.property.requestId) return;
     state.property.detail = payload.detail || null;
     if (state.property.detail) {
+      reviewMap.reconcileFeed(state.property.detail);
       state.property.agentQuestion = `${state.property.detail.name} 전세 들어가도 괜찮아?`;
     }
   } catch (error) {
@@ -5502,15 +5104,12 @@ async function selectProperty(id) {
   } finally {
     if (requestId === state.property.requestId) {
       state.property.isLoading = false;
-      const selected = selectedMatchResult();
-      if (state.property.detail && selected?.id === id) {
-        loadRuleSummaryCarRoute(selected);
-      }
       renderApartmentLayer();
       openSelectedPropertyPopup();
       renderDetail();
       renderPropertyDashboard();
       renderJeonseRiskPanel();
+      renderInfrastructurePanel();
       renderDetailSubpanelState();
       renderAgentPanel();
     }
@@ -5522,12 +5121,9 @@ function buildReason(item) {
 }
 
 function buildSpecificReason(item) {
-  const destinationLabel = item.destinationLabel || destinationLabels[state.destination] || "목적지";
-  const targetValue = budgetTargetValue(item, state.budgetMode);
-  const budgetDelta = Math.round(state.budget - targetValue);
-  const budgetText = budgetDelta >= 0 ? "예산 내" : `예산 ${formatBudgetValue(Math.abs(budgetDelta), state.budgetMode)} 초과`;
-  const socText = socSummaryTextFor(item, state.persona, 3);
-  return `${destinationLabel} ${formatNumber(item.minutes)}분 · ${budgetConfig().shortLabel} ${formatBudgetValue(targetValue)} · ${socText} · ${budgetText}`;
+  const minutes = item.minutes == null ? "통근 정보 없음" : `${transportModeLabel(item.commuteMode)} 약 ${formatNumber(item.minutes)}분`;
+  const price = item.matchBudget10k ? `${budgetConfig().shortLabel} 중앙값 ${formatBudgetValue(item.matchBudget10k)}` : "가격 자료 없음";
+  return `${minutes} · ${item.matchPriceArea ? item.matchPriceArea + " 생활권 " : ""}${price}`;
 }
 
 function formatRentExample(example) {
@@ -5554,27 +5150,30 @@ function renderRentExamples(selected) {
   `;
 }
 
-function renderSafetyEnvSummary(selected) {
-  const summary = selected.safetyEnvSummary || {};
-  const counts = summary.counts || selected.evidence?.safetyEnvCounts || {};
-  const nearest = summary.nearestFacilities || {};
-  const police = nearest.police?.name ? `${nearest.police.name} ${formatDistance(nearest.police.distanceMeters)}` : "근접 치안시설 없음";
-  const park = nearest.park?.name ? `${nearest.park.name} ${formatDistance(nearest.park.distanceMeters)}` : "근접 공원 없음";
-  return `
-    <div class="callout">
-      <p><strong>안전·환경 근거</strong><br>
-        반경 ${formatDistance(summary.radiusMeters || selected.evidence?.safetyEnvRadiusMeters || 0)} 내
-        치안시설 ${counts.police || 0}개 · CCTV ${formatNumber(counts.cctv || 0)}대 · 공원 ${counts.park || 0}개<br>
-        최근접 치안시설 · ${escapeHtml(police)} / 최근접 공원 · ${escapeHtml(park)}<br>
-        대기 측정소 · ${escapeHtml(summary.airStation || selected.evidence?.airStation || "서울시 도시대기 측정망")}</p>
-    </div>
-  `;
+function districtSafety(selected) {
+  const stats = window.FitHomeDistrictStats?.lookup(selected.address || selected.district, selected.district);
+  const number = value => value.toLocaleString("ko-KR");
+  return `<section class="infrastructure-category district-data">
+    <h3>지역 범죄 발생 통계</h3>
+    ${stats ? `<p>${escapeHtml(stats.district)} 주민 10만 명당 <strong>${number(stats.per100k)}건</strong></p>
+      <p>${stats.year}년 강력·절도·폭력범죄 ${number(stats.count)}건, 연말 주민등록인구 ${number(stats.population)}명 기준입니다. 외국인은 인구에 포함되지 않습니다.</p>
+      <p>유동인구와 신고율에 따라 달라지며, 특정 단지나 개인의 피해 가능성을 나타내지 않습니다.</p>
+      <p><a href="${stats.crimeUrl}" target="_blank" rel="noopener noreferrer">경찰청 발생 건수</a>
+        <a href="${stats.populationUrl}" target="_blank" rel="noopener noreferrer">행정안전부 인구</a></p>`
+      : "<p>같은 지역과 연도의 인구·발생 자료를 확인할 수 없어 수치를 표시하지 않습니다.</p>"}
+    <details><summary>안전 정보 더 보기</summary>
+      <p>귀가할 시간에 정류장에서 현관까지 걸어 보며 가로등, 사각지대와 공동현관 잠금 상태를 확인하세요.</p>
+      <a href="https://www.sexoffender.go.kr/" rel="noopener noreferrer" target="_blank">성범죄자 알림e에서 직접 조회</a>
+      <p>공식 사이트에서 실명인증 후 열람할 수 있습니다. 핏홈은 개인 정보를 수집하거나 지도에 재게시하지 않습니다.</p>
+    </details>
+  </section>`;
 }
 
 function renderCards() {
   nodes.cards.classList.toggle("is-loading", state.isLoading);
   nodes.cards.setAttribute("aria-busy", state.isLoading ? "true" : "false");
   nodes.cards.innerHTML = "";
+  if (nodes.previousCards) nodes.previousCards.hidden = true;
 
   if (state.isLoading && !state.results.length) {
     nodes.cards.innerHTML = `<div class="empty-state">추천 계산 중</div>`;
@@ -5586,23 +5185,24 @@ function renderCards() {
     if (state.matchValidationMessage) {
       nodes.cards.innerHTML = `<div class="empty-state is-error">${escapeHtml(state.matchValidationMessage)}</div>`;
     } else {
-      nodes.cards.innerHTML = `<div class="empty-state">${state.hasMatched ? "매칭 결과 없음" : "조건 설정 후 매칭 실행 필요"}</div>`;
+      nodes.cards.innerHTML = `<div class="empty-state">${state.hasMatched ? "매칭 결과 없음" : "예산과 목적지를 입력하거나 지도에서 단지를 선택하세요."}</div>`;
     }
     nodes.toggleCards.hidden = true;
     return;
   }
 
-  const visible = state.showAllCards ? state.results : state.results.slice(0, CARD_PREVIEW_COUNT);
-
-  visible.forEach((item, index) => {
+  state.results.forEach((item, index) => {
     const fragment = nodes.cardTemplate.content.cloneNode(true);
     const card = fragment.querySelector(".result-card");
     const button = fragment.querySelector(".card-button");
     const bookmarkButton = fragment.querySelector(".card-bookmark-button");
     card.classList.toggle("is-selected", item.id === state.selectedId);
-    fragment.querySelector(".rank").textContent = index + 1;
+    fragment.querySelector(".rank").textContent = state.matchOffset + index + 1;
     fragment.querySelector(".name").textContent = item.name;
     fragment.querySelector(".card-meta").textContent = representativeAddressFor(item);
+    const grade = reviewMap.gradeFor(item.id);
+    const cost = item.matchBudget10k ? `생활권 ${formatBudgetValue(item.matchBudget10k)}` : "가격 자료 없음";
+    fragment.querySelector(".card-facts").innerHTML = `${item.minutes == null ? "통근 자료 없음" : `${escapeHtml(transportModeLabel(item.commuteMode))} 약 ${item.minutes}분`} · ${escapeHtml(cost)} ${grade === "none" ? "" : reviewMap.badge(grade)}`;
     button.addEventListener("click", () => selectApartmentMatch(item.id, { source: "card", openDetailPanel: true }));
     const bookmarked = isBookmarked(item.id);
     bookmarkButton.textContent = bookmarked ? "★" : "☆";
@@ -5612,11 +5212,19 @@ function renderCards() {
     nodes.cards.append(fragment);
   });
 
-  const total = state.results.length;
-  nodes.toggleCards.hidden = total <= CARD_PREVIEW_COUNT;
-  nodes.toggleCards.textContent = state.showAllCards
-    ? `상위 ${CARD_PREVIEW_COUNT}개만 보기`
-    : "더보기";
+  const count = matchCandidateCount();
+  const remaining = count - state.matchOffset - state.results.length;
+  nodes.toggleCards.hidden = remaining <= 0;
+  nodes.toggleCards.disabled = state.isLoading;
+  nodes.toggleCards.textContent = `다음 ${Math.min(MATCH_RESULT_LIMIT, Math.max(remaining, 0))}개`;
+  if (nodes.previousCards) {
+    nodes.previousCards.hidden = state.matchOffset === 0;
+    nodes.previousCards.disabled = state.isLoading;
+  }
+}
+
+function matchCandidateCount() {
+  return state.apiOnline ? state.apiMeta?.totalCandidates ?? state.apartmentCandidates.length : state.apartmentCandidates.length;
 }
 
 function metric(label, value) {
@@ -5627,8 +5235,8 @@ function scoreRow(label, value, tip) {
   return `
     <div class="score-row" title="${tip || ""}">
       <span>${label}</span>
-      <div class="mini-bar"><span style="--value:${value}%"></span></div>
-      <strong>${Math.round(value)}</strong>
+      <div class="mini-bar"><span style="--value:${value ?? 0}%"></span></div>
+      <strong>${value == null ? "—" : Math.round(value)}</strong>
     </div>
   `;
 }
@@ -5801,34 +5409,6 @@ function renderRoutePlanner(selected) {
   `;
 }
 
-function renderEvidence(selected) {
-  if (!selected.evidence) return "";
-  const evidence = selected.evidence;
-  const rentDongs = Array.isArray(evidence.rentDongs) ? evidence.rentDongs.join("·") : "";
-  const socCounts = evidence.socCounts || selected.socSummary?.counts || {};
-  const safetyCounts = evidence.safetyEnvCounts || selected.safetyEnvSummary?.counts || {};
-  const socText = `병원 ${socCounts.hospital || 0} · 학교 ${socCounts.school || 0} · 공원 ${socCounts.park || 0}`;
-  const safetyText = `치안시설 ${safetyCounts.police || 0} · CCTV ${formatNumber(safetyCounts.cctv || 0)}대 · 대기측정 ${evidence.airStation || selected.safetyEnvSummary?.airStation || "서울시 도시대기 측정망"}`;
-  const commuteSource = evidence.commuteMode === "table_fallback"
-    ? `${evidence.commuteSource} (API 키 미설정 폴백)`
-    : evidence.commuteSource;
-  return `
-    <div class="callout">
-      <p><strong>실데이터 근거</strong></p>
-      <ul class="evidence-list">
-        <li>출처: ${evidence.rentSource}</li>
-        <li>집계 범위: ${evidence.rentDistrict || selected.district} ${rentDongs} (15~85㎡)</li>
-        <li>매칭 거래: ${formatNumber(evidence.matchedRentRecords)}건 중앙값 집계</li>
-        <li>좌표 검증: ${evidence.stationCoordinateSource || "서울시 역사마스터 정보"}</li>
-        <li>통근 경로: ${commuteSource}</li>
-        <li>생활 SOC: 반경 ${formatDistance(evidence.socRadiusMeters)} ${socText} 집계</li>
-        <li>안전·환경: 반경 ${formatDistance(evidence.safetyEnvRadiusMeters)} ${safetyText}</li>
-        <li>실거래 예시: ${formatNumber(evidence.rentExampleCount || selected.rentExamples?.length || 0)}건 표시용 발췌</li>
-      </ul>
-    </div>
-  `;
-}
-
 function renderDetail() {
   const selected = selectedDetailItem();
   const matched = selectedMatchResult();
@@ -5839,52 +5419,39 @@ function renderDetail() {
     return;
   }
 
-  const selectedDetail = state.property.selectedId === selected.id ? state.property.detail : null;
-  const aiSummary = selectedDetail ? buildRuleBasedAiSummary(selected, selectedDetail) : null;
-  const aiSummaryPending = state.property.selectedId === selected.id && (
-    state.property.isLoading
-    || (state.ruleSummaryRoute.selectedId === selected.id && state.ruleSummaryRoute.isLoading)
-  );
-  const aiSummaryContent = aiSummaryPending
-    ? renderAiSummaryPendingCard()
-    : aiSummary
-      ? renderAiSummaryCard(aiSummary)
-      : renderAiSummaryEmptyCard();
   nodes.selectedBadge.textContent = selected.name;
-  if (!matched) {
-    nodes.detailContent.innerHTML = `
-      <section class="property-card match-result-card">
-        <div>
-          <h3>${escapeHtml(selected.name || "아파트")}</h3>
-          <p class="detail-address">${escapeHtml(representativeAddressFor(selected))}</p>
-        </div>
-        <div class="callout">
-          <p>조건 입력 후 매칭 실행 시 통근·주거비·생활 SOC·안전 점수 표시</p>
-        </div>
-      </section>
-      ${aiSummaryContent}
-      ${renderAgentCtaCard()}
-    `;
-    bindAgentCtaEvents();
-    return;
-  }
+  const grade = reviewMap.gradeFor(selected.id);
+  const source = state.property.detail?.id === selected.id ? state.property.detail.price || {} : {};
+  const trade = source.jeonseLive && source.recentJeonse10k;
+  const cost = selected.matchBudget10k;
   nodes.detailContent.innerHTML = `
-    <section class="property-card match-result-card">
-      <div>
-        <h3>${escapeHtml(selected.name)}</h3>
-        <p class="detail-address">${escapeHtml(selected.address || `${selected.district || ""} ${selected.dong || ""}`.trim())}</p>
-      </div>
-      <div class="score-list" aria-label="항목별 점수">
-        ${scoreRow("통근", selected.adjusted.commute, scoreTips.commute)}
-        ${scoreRow("주거비", selected.adjusted.cost, scoreTips.cost)}
-        ${scoreRow("생활 SOC", selected.adjusted.service, scoreTips.service)}
-        ${scoreRow("안전", selected.adjusted.safety, scoreTips.safety)}
-      </div>
+    <section class="match-overview">
+      ${matched ? `
+        <h3>내 조건과 맞는 정도 <strong>${selected.total == null ? "자료 부족" : selected.total + "점"}</strong></h3>
+        <p>${selected.minutes == null ? "통근 자료 없음" : `${escapeHtml(selected.destinationLabel || destinationDisplayLabel())}까지 ${escapeHtml(transportModeLabel(selected.commuteMode))} 약 ${selected.minutes}분`}</p>
+        <p>${cost ? `기준 생활권의 ${state.budgetMode === "monthly" ? "월세" : "전세"} 중앙값은 ${escapeHtml(formatBudgetValue(cost))}입니다.` : "가격 자료가 부족합니다."}</p>
+        <div class="score-list" aria-label="항목별 점수">
+          ${scoreRow("통근", selected.adjusted.commute, scoreTips.commute)}
+          ${scoreRow("주거비", selected.adjusted.cost, scoreTips.cost)}
+          ${scoreRow("생활시설", selected.adjusted.service, scoreTips.service)}
+          ${scoreRow("공원 접근", selected.adjusted.safety, scoreTips.safety)}
+        </div>
+        ${matchingExplanationHtml(selected)}` : `
+        <h3>단지 개요</h3>
+        <p>${[selected.approvalYear && selected.approvalYear + "년 사용승인",selected.households && formatNumber(selected.households) + "세대",selected.buildingCount && selected.buildingCount + "개 동"].filter(Boolean).join(" · ")}</p>
+        <p>예산과 목적지로 추천을 받으면 통근 시간과 생활시설 접근성을 비교할 수 있습니다.</p>`}
     </section>
-    ${aiSummaryContent}
-    ${renderAgentCtaCard()}
-  `;
-  bindAgentCtaEvents();
+    <section class="contract-overview">
+      <h3>전세 계약 전 점검 ${reviewMap.badge(grade)}</h3>
+      ${trade ? `<p>최근 전세 거래 ${formatMoney10k(trade)}</p>` : ""}
+      <p>추천 순위와 별도로 매물의 보증금과 선순위 권리를 확인하세요.</p>
+      <p class="checked-brief" ${grade === "none" ? "hidden" : ""}>이 단지에서 점검한 매물 중 가장 높은 위험 등급입니다.</p>
+      <div class="precheck-actions">
+        <button type="button" class="primary-button" data-detail-tab="listing">매물·중개사 보기</button>
+        <button type="button" class="ghost-button" data-open-report="${escapeHtml(selected.id)}">전세 점검</button>
+      </div>
+      <button class="ask-property" type="button" data-ask-about>이 단지에 대해 질문하기</button>
+    </section>`;
 }
 
 function renderRoutePanel() {
@@ -5903,14 +5470,16 @@ function renderRoutePanel() {
   window.lucide?.createIcons();
 }
 
-function infrastructureItem(label, value, nearest = null, category = "") {
-  const name = nearest?.name || "정보 없음";
+function infrastructureItem(selected, label, value, nearest = null, category = "") {
+  if (value === "정보 없음" || value === "자료 없음") return "";
+  const mappable = category && infrastructureSamplesFor(selected, category).some(hasFacilityCoordinates);
   const distance = nearest?.distanceMeters != null ? formatDistance(nearest.distanceMeters) : "";
+  const attrs = mappable ? `type="button" data-infrastructure-category="${escapeHtml(category)}" aria-pressed="${state.infrastructureFocus.category === category}"` : "disabled";
   return `
-    <button class="infrastructure-item${state.infrastructureFocus.category === category ? " is-active" : ""}" type="button" data-infrastructure-category="${escapeHtml(category)}">
+    <button class="infrastructure-item${mappable && state.infrastructureFocus.category === category ? " is-active" : ""}" ${attrs}>
       <span>${escapeHtml(label)}</span>
       <strong>${escapeHtml(value)}</strong>
-      <small>${escapeHtml(name)}${distance ? ` · ${escapeHtml(distance)}` : ""}</small>
+      ${nearest?.name ? `<small>${escapeHtml(nearest.name)}${distance ? ` · ${escapeHtml(distance)}` : ""}</small>` : ""}
     </button>
   `;
 }
@@ -5963,7 +5532,6 @@ function renderInfrastructurePanel() {
   const liveAir = liveAirDataFor(selected);
   const liveCctvState = liveCctvStateFor(selected);
   const liveCctv = liveCctvDataFor(selected);
-  const soc = selected.socSummary || {};
   const safety = selected.safetyEnvSummary || {};
   const safetyCounts = safety.counts || {};
   const safetyNearest = safety.nearestFacilities || {};
@@ -5974,47 +5542,44 @@ function renderInfrastructurePanel() {
   const socDisplay = (category) => {
     const label = SOC_CATEGORY_DEFINITIONS[category]?.label || category;
     if (isSocLoading) {
-      return infrastructureItem(label, "불러오는 중", { name: "카카오 API 조회 중" }, category);
+      return infrastructureItem(selected, label, "불러오는 중", { name: "카카오 API 조회 중" }, category);
     }
-    const data = liveSocCategoryDisplayData(selected, category) || socCategoryDisplayData(selected, category);
-    return infrastructureItem(
+    const data = liveData ? liveSocCategoryDisplayData(selected, category) : socCategoryDisplayData(selected, category);
+    if (!data?.hasValue) return "";
+    return infrastructureItem(selected,
       label,
-      data.hasValue ? `${formatNumber(data.count)}개` : "정보 없음",
+      `${formatNumber(data.count)}개`,
       data.nearest,
       category
     );
   };
-  const socNote = liveData
-    ? "아파트 기준 반경 1km 생활 SOC"
-    : liveState?.isLoading
-      ? `카카오 장소 검색 · 반경 ${formatDistance(KAKAO_SOC_RADIUS_METERS)} 생활 SOC 조회 중`
-      : liveState?.data?.mode === "missing_key"
-        ? "카카오 API 키 미확인 · 기존 공공 기준 인프라 표시"
-        : liveState?.error
-          ? "카카오 장소 검색 실패 · 기존 공공 기준 인프라 표시"
-          : `${selected.livingArea?.name || "인근 생활권"} 기준 인프라`;
+  const facilities = ["medical", "transport", "convenience", "education", "leisure", "welfare"].map(socDisplay).join("");
+  const socNote = isSocLoading ? "단지 주변 생활시설을 조회하고 있습니다."
+    : liveData && facilities ? `단지 반경 ${formatDistance(liveData.radiusMeters || 1000)}에서 조회한 시설입니다.${liveData.mode === "partial_error" ? " 일부 시설은 조회되지 않았습니다." : ""}`
+    : facilities ? `${selected.matchFacilityArea || "인근"} 생활권 중심에서 집계한 표본입니다. 표시된 거리는 생활권 중심에서 잰 직선거리입니다.`
+    : "이 단지 주변의 병원·학교·공원 자료가 부족해 시설 수와 거리를 표시하지 않습니다.";
   const livePolice = liveSafetyCategoryDisplayData(selected, "police");
   const liveGreen = liveSafetyCategoryDisplayData(selected, "green");
   const policeItem = isSafetyLoading
-    ? infrastructureItem("치안시설", "불러오는 중", { name: "카카오 API 조회 중" }, "police")
-    : infrastructureItem(
+    ? infrastructureItem(selected, "치안시설", "불러오는 중", { name: "카카오 API 조회 중" }, "police")
+    : infrastructureItem(selected,
       "치안시설",
-      livePolice ? `${formatNumber(livePolice.count)}개` : `${formatNumber(safetyCounts.police)}개`,
-      livePolice?.nearest || safetyNearest.police,
+      livePolice?.hasValue ? `${formatNumber(livePolice.count)}개` : liveSafetyData || safetyCounts.police == null ? "자료 없음" : `${formatNumber(safetyCounts.police)}개`,
+      liveSafetyData ? livePolice?.nearest : safetyNearest.police,
       "police"
     );
   const greenItem = isSafetyLoading
-    ? infrastructureItem("녹지 접근", "불러오는 중", { name: "카카오 API 조회 중" }, "green")
-    : infrastructureItem(
+    ? infrastructureItem(selected, "녹지 접근", "불러오는 중", { name: "카카오 API 조회 중" }, "green")
+    : infrastructureItem(selected,
       "녹지 접근",
-      liveGreen?.nearest ? `${formatNumber(greenAccessScoreFromDistance(liveGreen.nearest.distanceMeters))}점` : `${formatNumber(safety.greenScore)}점`,
-      liveGreen?.nearest || safetyNearest.park,
+      liveGreen?.nearest ? `${formatNumber(greenAccessScoreFromDistance(liveGreen.nearest.distanceMeters))}점` : liveSafetyData || safety.greenScore == null ? "자료 없음" : `${formatNumber(safety.greenScore)}점`,
+      liveSafetyData ? liveGreen?.nearest : safetyNearest.park,
       "green"
     );
   const airItem = isAirLoading
-    ? infrastructureItem("대기환경", "불러오는 중", { name: "서울시 API 조회 중" }, "air")
+    ? infrastructureItem(selected, "대기환경", "불러오는 중", { name: "서울시 API 조회 중" }, "air")
     : liveAir
-      ? infrastructureItem(
+      ? infrastructureItem(selected,
         "대기환경",
         `${formatNumber(liveAir.score)}점`,
         {
@@ -6023,16 +5588,16 @@ function renderInfrastructurePanel() {
         },
         "air"
       )
-      : infrastructureItem(
+      : infrastructureItem(selected,
         "대기환경",
-        `${formatNumber(safety.airQualityScore)}점`,
+        safety.airQualityScore == null ? "자료 없음" : `${formatNumber(safety.airQualityScore)}점`,
         safety.airStation ? { name: safety.airStation } : null,
         "air"
       );
   const cctvItem = isCctvLoading
-    ? infrastructureItem("CCTV", "불러오는 중", { name: "공공데이터포털 조회 중" }, "cctv")
+    ? infrastructureItem(selected, "CCTV", "불러오는 중", { name: "공공데이터포털 조회 중" }, "cctv")
     : liveCctv
-      ? infrastructureItem(
+      ? infrastructureItem(selected,
         "CCTV",
         `${formatNumber(liveCctv.siteCount)}개 지점`,
         {
@@ -6041,31 +5606,24 @@ function renderInfrastructurePanel() {
         },
         "cctv"
       )
-      : infrastructureItem("CCTV", `${formatNumber(safetyCounts.cctv)}대`, safetyNearest.cctv, "cctv");
+      : infrastructureItem(selected, "CCTV", safetyCounts.cctv == null ? "자료 없음" : `${formatNumber(safetyCounts.cctv)}대`, safetyNearest.cctv, "cctv");
 
+  const environment = policeItem + cctvItem + airItem + greenItem;
+  const sampleName = selected.matchFacilityArea;
+  const sampleNote = sampleName && ((!liveSafetyData && (policeItem || greenItem)) || (!liveCctv && cctvItem) || (!liveAir && airItem))
+    ? ` 일부 값은 ${escapeHtml(sampleName)} 생활권 표본입니다.` : "";
   nodes.infrastructureContent.innerHTML = `
     <section class="infrastructure-category">
-      <div class="infrastructure-category-title">생활 SOC</div>
+      <div class="infrastructure-category-title">주변 생활시설</div>
       <p class="infrastructure-note">${escapeHtml(socNote)}</p>
-      <div class="infrastructure-list">
-        ${socDisplay("medical")}
-        ${socDisplay("transport")}
-        ${socDisplay("convenience")}
-        ${socDisplay("education")}
-        ${socDisplay("leisure")}
-        ${socDisplay("welfare")}
-      </div>
+      ${facilities ? `<div class="infrastructure-list">${facilities}</div>` : ""}
     </section>
-
-    <section class="infrastructure-category">
-      <div class="infrastructure-category-title">안전</div>
-      <div class="infrastructure-list">
-        ${policeItem}
-        ${cctvItem}
-        ${airItem}
-        ${greenItem}
-      </div>
-    </section>
+    ${environment ? `<section class="infrastructure-category">
+      <div class="infrastructure-category-title">치안시설과 주변 환경</div>
+      <p class="infrastructure-note">CCTV와 경찰서 수는 안전 점수에 반영하지 않습니다.${sampleNote}</p>
+      <div class="infrastructure-list">${environment}</div>
+    </section>` : ""}
+    ${districtSafety(selected)}
   `;
   bindInfrastructurePanelEvents();
 }
@@ -6073,7 +5631,6 @@ function renderInfrastructurePanel() {
 function resetRouteState() {
   const transportMode = state.route.transportMode || DEFAULT_ROUTE_TRANSPORT_MODE;
   state.routeRequestId += 1;
-  state.ruleSummaryRouteRequestId += 1;
   state.route = {
     selectedId: null,
     isLoading: false,
@@ -6082,81 +5639,8 @@ function resetRouteState() {
     focusMap: false,
     transportMode
   };
-  state.ruleSummaryRoute = {
-    selectedId: null,
-    isLoading: false,
-    result: null,
-    error: ""
-  };
   if (state.map?.routeLayer) {
     state.map.routeLayer.clearLayers();
-  }
-}
-
-async function loadRuleSummaryCarRoute(selected) {
-  if (!selected?.id) return;
-  const current = state.ruleSummaryRoute;
-  if (current.selectedId === selected.id && (current.isLoading || current.result)) return;
-
-  const requestId = state.ruleSummaryRouteRequestId + 1;
-  state.ruleSummaryRouteRequestId = requestId;
-  const origin = representativeAddressFor(selected);
-  if (!origin) {
-    state.ruleSummaryRoute = {
-      selectedId: selected.id,
-      isLoading: false,
-      result: null,
-      error: "아파트 주소 미확인"
-    };
-    return;
-  }
-
-  const destinationLocation = selectedDestinationLocation();
-  const destinationText = selected.destinationAddress || destinationAddressFor();
-  const params = new URLSearchParams({
-    origin,
-    provider: "tmap",
-    transportMode: "car",
-    destinationAddress: destinationLocation?.address || destinationText
-  });
-  const destination = destinationCoordinatesForRequest();
-  if (destination) {
-    params.set("destinationLat", destination.lat);
-    params.set("destinationLng", destination.lng);
-  }
-  if (state.destinationQuery.trim()) {
-    params.set("destinationQuery", state.destinationQuery.trim());
-  } else {
-    params.set("destination", state.destination);
-  }
-
-  state.ruleSummaryRoute = {
-    selectedId: selected.id,
-    isLoading: true,
-    result: null,
-    error: ""
-  };
-  renderDetail();
-
-  try {
-    const payload = await fetchJson(`/api/commute-route?${params.toString()}`);
-    if (requestId !== state.ruleSummaryRouteRequestId) return;
-    state.ruleSummaryRoute = {
-      selectedId: selected.id,
-      isLoading: false,
-      result: payload,
-      error: ""
-    };
-  } catch (error) {
-    if (requestId !== state.ruleSummaryRouteRequestId) return;
-    state.ruleSummaryRoute = {
-      selectedId: selected.id,
-      isLoading: false,
-      result: null,
-      error: error.message || "자동차 경로 조회 실패"
-    };
-  } finally {
-    if (requestId === state.ruleSummaryRouteRequestId) renderDetail();
   }
 }
 
@@ -6422,16 +5906,9 @@ function formatBudgetValue(value, mode = state.budgetMode) {
   return mode === "monthly" ? `${formatNumber(value)}만원` : formatMoney10k(value);
 }
 
-function costScoreForBudget(targetValue, budgetValue, mode = state.budgetMode) {
-  const target = Number(targetValue || 0);
-  const budget = Number(budgetValue || 0);
-  if (!target) return 50;
-  if (!budget) return 0;
-  const usageRatio = target / budget;
-  if (usageRatio <= 1) {
-    return clamp(100 - Math.abs(1 - usageRatio) * 72);
-  }
-  return clamp(100 - (usageRatio - 1) * 600);
+function costScoreForBudget(target, budget) {
+  if (!(target > 0) || !(budget > 0)) return null;
+  return Math.round(clamp(100 - 200 * Math.max(0, target / budget - 1)));
 }
 
 function syncBudgetModeControls() {
@@ -6478,11 +5955,32 @@ function syncWeightInputs() {
   syncAllRangeProgress();
 }
 
-function applyPersonaDefaultWeights(persona) {
-  state.weights = {
-    ...(PERSONA_DEFAULT_WEIGHTS[persona] || PERSONA_DEFAULT_WEIGHTS.single)
-  };
+function applyPersonaDefaultWeights(persona, resetFacilities = true) {
+  state.weights = matchDefaultWeights(persona);
+  if (resetFacilities) {
+    state.preferMedical = ["family", "senior"].includes(persona);
+    state.preferEducation = persona === "family";
+  }
+  state.voiceWeights.status = "";
   syncWeightInputs();
+}
+
+function renderWeightControls() {
+  document.querySelectorAll("input[name='commuteMode']").forEach((input) => {
+    input.checked = input.value === state.commuteMode;
+  });
+  nodes.preferMedical.checked = state.preferMedical;
+  nodes.preferEducation.checked = state.preferEducation;
+  const weights = requestedMatchWeights();
+  const sum = Object.values(weights).reduce((total, value) => total + value, 0);
+  WEIGHT_AXES.forEach((key) => {
+    const percent = Number((100 * weights[key] / sum).toFixed(1));
+    nodes[`${key}WeightOutput`].textContent = `${percent}%`;
+    nodes[`${key}Weight`].setAttribute("aria-valuetext", `적용 비중 ${percent}%`);
+  });
+  nodes.matchWeightNote.textContent = weights !== state.weights
+    ? "모든 값이 0이라 가구와 통근 수단에 맞는 기본 비중을 적용합니다."
+    : "합계가 100%가 되도록 조정합니다. 비중을 바꿔도 후보 단지는 줄지 않습니다.";
 }
 
 function renderControls() {
@@ -6491,10 +5989,7 @@ function renderControls() {
   if (nodes.budgetOutput && document.activeElement !== nodes.budgetOutput) {
     nodes.budgetOutput.value = displayBudgetValue(state.budget);
   }
-  nodes.commuteWeightOutput.textContent = `${state.weights.commute}%`;
-  nodes.costWeightOutput.textContent = `${state.weights.cost}%`;
-  nodes.serviceWeightOutput.textContent = `${state.weights.service}%`;
-  nodes.safetyWeightOutput.textContent = `${state.weights.safety}%`;
+  renderWeightControls();
   if (nodes.voiceWeightButton) {
     const supported = Boolean(speechRecognitionConstructor());
     nodes.voiceWeightButton.disabled = false;
@@ -6519,14 +6014,26 @@ function renderControls() {
   }
   if (nodes.matchButton) {
     nodes.matchButton.disabled = state.isLoading || !state.neighborhoods.length || !state.apartmentCandidates.length;
-    nodes.matchButton.textContent = state.isLoading ? "매칭 중" : "매칭하기";
+    nodes.matchButton.textContent = state.isLoading ? "추천 단지 찾는 중" : "추천 단지 보기";
   }
   syncAllRangeProgress();
   renderLocationSuggestions("main");
 
-  nodes.resultSummary.textContent = "";
+  nodes.resultSummary.textContent = state.results.length && !state.isLoading
+    ? `${state.matchOffset + 1}–${state.matchOffset + state.results.length} / ${formatNumber(matchCandidateCount())}개` : "";
 
   nodes.updatedAt.textContent = state.isLoading ? "매칭 계산 중…" : "";
+  let coverage = document.getElementById("matchCoverageNote");
+  if (!coverage) {
+    coverage = document.createElement("p");
+    coverage.id = "matchCoverageNote";
+    coverage.className = "match-weight-note";
+    nodes.cards.before(coverage);
+  }
+  coverage.hidden = !state.results.length || state.isLoading;
+  coverage.textContent = state.fullyCovered === matchCandidateCount()
+    ? "모든 단지를 선택한 기준에 따라 점수순으로 표시합니다."
+    : `전체 기준을 반영한 ${formatNumber(state.fullyCovered)}개 단지를 먼저 보여줍니다. 이후에는 자료가 있는 비중이 높은 순입니다.`;
 }
 
 function render() {
@@ -6549,6 +6056,7 @@ function render() {
 
 function selectApartmentMatch(id, options = {}) {
   const changed = state.selectedId !== id;
+  if (changed) state.route.transportMode = state.commuteMode;
   const panelWasOpen = state.detailPanelOpen;
   const shouldResetRoute = options.resetRoute ?? ["card", "map", "route"].includes(options.source);
   if (state.selectedId !== id || shouldResetRoute) {
@@ -6564,11 +6072,6 @@ function selectApartmentMatch(id, options = {}) {
     state.property.requestId += 1;
   }
   state.selectedId = id;
-
-  const rank = state.results.findIndex((item) => item.id === id);
-  if (rank >= CARD_PREVIEW_COUNT && !state.showAllCards) {
-    state.showAllCards = true;
-  }
 
   if (options.openDetailPanel) {
     state.detailPanelOpen = true;
@@ -6611,9 +6114,6 @@ function activateSection(sectionId, options = {}) {
     }, 80);
   }
 
-  if (target === "recommend") {
-    window.setTimeout(showAgentHint, 260);
-  }
 }
 
 function initNavigation() {
@@ -6660,10 +6160,12 @@ function resetUserSettings() {
   state.destinationQuery = "";
   state.destinationLocation = null;
   state.persona = "single";
-  state.weights = { ...PERSONA_DEFAULT_WEIGHTS.single };
+  state.commuteMode = DEFAULT_ROUTE_TRANSPORT_MODE;
+  state.route.transportMode = state.commuteMode;
+  applyPersonaDefaultWeights(state.persona);
   state.results = [];
   state.selectedId = null;
-  state.showAllCards = false;
+  state.matchOffset = 0;
   state.detailPanelOpen = false;
   state.detailSubpanelTab = "matching";
   state.hasMatched = false;
@@ -6777,69 +6279,8 @@ function bindSidebarResize() {
   });
 }
 
-function initHomeShowcaseCarousel() {
-  document.querySelectorAll("[data-showcase-carousel]").forEach((carousel) => {
-    const slides = Array.from(carousel.querySelectorAll(".home-showcase-slide"));
-    const captions = Array.from(carousel.querySelectorAll(".home-showcase-caption-item"));
-    if (slides.length < 2) return;
-    let carouselTimer = null;
-    const dots = document.createElement("div");
-    dots.className = "home-showcase-dots";
-    dots.setAttribute("aria-label", "화면 미리보기 선택");
-
-    const dotButtons = slides.map((slide, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "home-showcase-dot";
-      button.setAttribute("aria-label", `${slide.alt || "미리보기"} 보기`);
-      button.addEventListener("click", () => {
-        activeIndex = index;
-        setActiveShowcaseItem(activeIndex);
-        restartCarouselTimer();
-      });
-      dots.append(button);
-      return button;
-    });
-
-    carousel.append(dots);
-
-    const setActiveShowcaseItem = (index) => {
-      slides.forEach((slide, slideIndex) => {
-        const isActive = slideIndex === index;
-        slide.classList.toggle("is-active", isActive);
-        slide.setAttribute("aria-hidden", isActive ? "false" : "true");
-      });
-
-      captions.forEach((caption, captionIndex) => {
-        caption.classList.toggle("is-active", captionIndex === index);
-      });
-
-      dotButtons.forEach((button, buttonIndex) => {
-        const isActive = buttonIndex === index;
-        button.classList.toggle("is-active", isActive);
-        button.setAttribute("aria-current", isActive ? "true" : "false");
-      });
-    };
-
-    const restartCarouselTimer = () => {
-      if (carouselTimer) {
-        window.clearInterval(carouselTimer);
-      }
-      carouselTimer = window.setInterval(() => {
-        activeIndex = (activeIndex + 1) % slides.length;
-        setActiveShowcaseItem(activeIndex);
-      }, 5000);
-    };
-
-    let activeIndex = Math.max(0, slides.findIndex((slide) => slide.classList.contains("is-active")));
-    setActiveShowcaseItem(activeIndex);
-    restartCarouselTimer();
-  });
-}
-
 function bindEvents() {
   bindSidebarResize();
-  initHomeShowcaseCarousel();
 
   document.querySelectorAll("[data-start-recommend]").forEach((button) => {
     button.addEventListener("click", () => openRecommendFromHome());
@@ -6911,7 +6352,8 @@ function bindEvents() {
   });
 
   nodes.destinationInput.addEventListener("change", (event) => {
-    updateDestinationFromInput(event.target.value, 0);
+    // Selecting a suggestion updates both the input and its coordinates before blur.
+    if (event.target.value !== state.destinationQuery) updateDestinationFromInput(event.target.value, 0);
   });
 
   nodes.destinationClearButton?.addEventListener("click", clearDestinationInput);
@@ -6926,12 +6368,33 @@ function bindEvents() {
     });
   });
 
+  document.querySelectorAll("input[name='commuteMode']").forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      state.commuteMode = radio.value;
+      state.route.transportMode = radio.value;
+      applyPersonaDefaultWeights(state.persona, false);
+      scheduleRefresh();
+    });
+  });
+
+  for (const key of ["preferMedical", "preferEducation"]) {
+    nodes[key].addEventListener("change", () => {
+      state[key] = nodes[key].checked;
+      scheduleRefresh();
+    });
+  }
+
+  document.querySelector("#resetMatchWeights").addEventListener("click", () => {
+    applyPersonaDefaultWeights(state.persona);
+    scheduleRefresh();
+  });
+
   document.querySelectorAll("input[name='persona']").forEach((radio) => {
     radio.addEventListener("change", (event) => {
       if (event.target.checked) {
         state.persona = event.target.value;
         applyPersonaDefaultWeights(state.persona);
-        state.voiceWeights.status = "";
         scheduleRefresh(0);
       }
     });
@@ -6950,8 +6413,6 @@ function bindEvents() {
     });
   });
 
-  nodes.voiceWeightButton?.addEventListener("click", startVoiceWeightRecognition);
-
   nodes.mapModeButtons?.forEach((button) => {
     button.addEventListener("click", () => setMapMode(button.dataset.mapMode));
   });
@@ -6964,11 +6425,15 @@ function bindEvents() {
     setSunlightMinutes(currentDayMinutes());
   });
 
-  nodes.toggleCards.addEventListener("click", () => {
-    state.showAllCards = !state.showAllCards;
-    renderControls();
-    renderCards();
-  });
+  const changeMatchPage = (direction) => {
+    const offset = state.matchOffset + direction * MATCH_RESULT_LIMIT;
+    if (state.isLoading || offset < 0 || offset >= matchCandidateCount()) return;
+    scheduleRefresh();
+    state.matchOffset = offset;
+    refreshRecommendations();
+  };
+  nodes.toggleCards.addEventListener("click", () => changeMatchPage(1));
+  nodes.previousCards?.addEventListener("click", () => changeMatchPage(-1));
 
   nodes.matchButton?.addEventListener("click", () => {
     if (!nodes.destinationInput.value.trim()) {
@@ -6979,7 +6444,7 @@ function bindEvents() {
       state.matchValidationMessage = "주소 입력 필요";
       state.results = [];
       state.selectedId = null;
-      state.showAllCards = false;
+      state.matchOffset = 0;
       state.detailPanelOpen = false;
       render();
       nodes.destinationInput.focus();
@@ -6992,7 +6457,7 @@ function bindEvents() {
       state.matchValidationMessage = destinationValidation.message;
       state.results = [];
       state.selectedId = null;
-      state.showAllCards = false;
+      state.matchOffset = 0;
       state.detailPanelOpen = false;
       state.locationSearch.open = true;
       state.locationSearch.target = "main";
@@ -7007,7 +6472,7 @@ function bindEvents() {
       state.matchValidationMessage = `${budgetConfig().label} 입력 필요`;
       state.results = [];
       state.selectedId = null;
-      state.showAllCards = false;
+      state.matchOffset = 0;
       state.detailPanelOpen = false;
       render();
       nodes.budgetInput?.focus();
@@ -7016,7 +6481,7 @@ function bindEvents() {
 
     state.matchValidationMessage = "";
     window.clearTimeout(state.refreshTimer);
-    state.showAllCards = false;
+    state.matchOffset = 0;
     state.detailPanelOpen = false;
     state.detailSubpanelTab = "matching";
     state.property.selectedId = null;
@@ -7026,6 +6491,7 @@ function bindEvents() {
     state.property.agentAnswer = null;
     state.property.agentError = "";
     state.property.requestId += 1;
+    state.route.transportMode = state.commuteMode;
     resetRouteState();
     refreshRecommendations();
   });

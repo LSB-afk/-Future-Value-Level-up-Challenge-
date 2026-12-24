@@ -22,7 +22,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
   const request = () => store.get(report() + ".documentRequest", null);
   // 공개 배포 주소에서만 보이는 안내. 로컬 실행에서는 빈 문자열이다.
   const demoNotice = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? ""
-    : '<p class="fh-status">시연용 서버예요. 실제 개인 서류는 올리지 말고 예시 서류로만 시험해 주세요.</p>';
+    : '<p class="fh-status">시연용 서버입니다. 개인정보가 없는 예시 서류만 사용하세요.</p>';
 
   async function post(path, payload) {
     const response = await fetch("/api/" + path, {
@@ -146,7 +146,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
         ${s.expired ? "<p>기존 요청 유효기간 만료 · 필요 서류 재요청 필요</p>" : ""}
         <form class="fh-form" data-intake-form="create">
           <fieldset><legend>집주인에게 받을 자료</legend>
-            ${Object.entries(kinds).map(([kind, label]) => `<label class="fh-inline"><input type="checkbox" name="kind" value="${kind}" ${kind === "fixedDate" ? (multi ? "checked disabled" : "") : (kind === "moveIn" ? multi || outstanding("moveIn") : needTax || !multi) ? "checked" : ""}>${esc(label)}</label>`).join("")}
+            ${Object.entries(kinds).map(([kind, label]) => `<label class="fh-inline"><input type="checkbox" name="kind" value="${kind}" ${kind === "fixedDate" ? (multi ? "checked disabled" : v.ltv.priorDepositPending ? "checked" : "") : (kind === "moveIn" ? multi || outstanding("moveIn") : needTax || !multi) ? "checked" : ""}>${esc(label)}</label>`).join("")}
           </fieldset>
           <p class="fh-sub">국세·지방세: 집주인 발급 PDF 제출 · 전입세대확인서: 방문 발급 서류 제출 필요 · 이미지 스캔본은 원문 자동 판독 불가</p>
           <button class="fh-btn primary" type="submit" ${busy}>서류 요청 링크 만들기</button>
@@ -306,6 +306,7 @@ window.fitHomeDocumentIntake = function ({ store, esc, money, copyText, render, 
     return `<section class="fh-doc-intake" data-intake-panel="hub">
       <div class="fh-row"><div><h4 class="fh-group">계약 전 서류 확인</h4><p>${esc(base().property.address)}</p></div>
         <button type="button" class="fh-btn" data-intake-select="address">주소·주택 유형 변경</button></div>
+      <p class="fh-sub">본인인증은 연결된 서비스에서만 사용할 수 있습니다. 발급 기관에 따라 별도 로그인이나 임대인 동의가 필요합니다.</p>
       <div class="fh-list fh-service-list">${services.map(([kind, method]) => `<button type="button" class="fh-item fh-service-row" data-intake-select="${kind}">
         <span class="fh-row"><strong>${serviceTitles[kind]}</strong><span class="src-chip" data-service-status="${kind}">${esc(statuses[kind])}</span></span><small>${esc(method)}</small></button>`).join("")}</div>
     </section>`;

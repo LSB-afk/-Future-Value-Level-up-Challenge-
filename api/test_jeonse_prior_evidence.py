@@ -71,11 +71,41 @@ class PriorEvidenceTests(unittest.TestCase):
                 prior = next(c for c in report["checks"] if c["id"] == "priorDeposits")
                 self.assertEqual(prior["result"], "pass")
 
-    def test_apartments_keep_existing_estimates(self):
+    def test_individual_units_must_distinguish_omitted_prior_from_explicit_zero(self):
+        for housing in ("apartment", "villa", "officetel"):
+            with self.subTest(housing=housing):
+                self.payload["property"]["housingType"] = housing
+                self.payload["landlord"].pop("priorDeposits10k", None)
+                self.check_pending(evaluate(self.payload))
+                self.payload["landlord"]["priorDeposits10k"] = 0
+                report = evaluate(self.payload)
+                self.assertFalse(report["ltv"]["priorDepositPending"])
+                self.assertTrue(report["repayment"]["available"])
+                self.assertEqual(report["ltv"]["ratioPct"], 40)
+                self.assertIn("priorDeposits", {c["id"] for c in report["coreGaps"]})
+
+    def test_tax_obligations_of_unknown_amount_hold_recovery_only(self):
+        for tax in ("yes", "unknown", None):
+            with self.subTest(tax=tax):
+                self.payload["landlord"]["taxArrears"] = tax
+                report = evaluate(self.payload, confirmed_prior_deposits10k=0)
+                self.assertEqual(report["ltv"]["ratioPct"], 40)
+                self.assertFalse(report["repayment"]["available"])
+                self.assertIsNone(report["repayment"].get("myRecovered10k"))
+                self.assertIn("체납", report["repayment"]["note"])
+
+    def test_different_prior_amounts_require_reconciliation(self):
         self.payload["property"]["housingType"] = "apartment"
-        report = evaluate(self.payload)
-        self.assertFalse(report["ltv"]["priorDepositPending"])
-        self.assertTrue(report["repayment"]["available"])
+        for typed, submitted in ((0, 30000), (30000, 0)):
+            with self.subTest(typed=typed):
+                self.payload["landlord"]["priorDeposits10k"] = typed
+                report = evaluate(self.payload, confirmed_prior_deposits10k=submitted)
+                self.assertTrue(report["ltv"]["priorConflict"])
+                self.assertEqual(report["ltv"]["prior10k"], 30000)
+                self.assertEqual(report["grade"], "danger")
+                self.assertIn("priorDeposits", {c["id"] for c in report["coreGaps"]})
+                self.assertFalse(report["repayment"]["available"])
+                self.assertIsNone(report["guarantees"]["hugMax10k"])
 
     def test_unconfirmed_mortgage_holds_amounts_for_every_housing_type(self):
         self.payload["price"].update(value10k=73314, source="estimate")

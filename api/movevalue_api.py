@@ -22,12 +22,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 from apartment_adapters import apartment_credential_status, apartments_response, load_apartment_dataset
 from deposit_priority import region_from_address, repayment_priority
 from jeonse_verdict import evaluate as evaluate_jeonse, validate_input as validate_jeonse_input
+from listing_feed import listings_for
 from property_feedback import add_feedback, list_feedback
 import precontract_routes
 from kakao_safety_adapters import kakao_safety_response, kakao_safety_status
 from kakao_soc_adapters import kakao_soc_response, kakao_soc_status
 from property_adapters import property_agent_response, property_detail_response
-from property_model import build_property_preview, estimate_market, nearest_living_area
+from property_model import build_property_preview, nearest_living_area
 from public_cctv_adapters import public_cctv_response, public_cctv_status
 from real_estate_price_adapters import price_credential_status
 from route_adapters import build_commute_route, credential_status, resolve_location, search_locations_with_kakao
@@ -67,54 +68,17 @@ AREA_ADDRESSES = {
 VALID_PERSONAS = {"single", "family", "newlywed", "senior"}
 VALID_BUDGET_MODES = {"monthly", "jeonse", "sale"}
 BUDGET_LIMITS = {
-    "monthly": (0, 150),
+    "monthly": (0, 400),
     "jeonse": (0, 200000),
     "sale": (0, 400000),
 }
+# Product defaults, adjustable by the user. The legacy "safety" key now means
+# park access only. Crime, CCTV and lease risk do not contribute to the rank.
 PERSONA_DEFAULT_WEIGHTS = {
-    "single": {"commute": 30, "cost": 35, "service": 15, "safety": 20},
-    "newlywed": {"commute": 25, "cost": 30, "service": 25, "safety": 20},
-    "family": {"commute": 15, "cost": 20, "service": 35, "safety": 30},
-    "senior": {"commute": 10, "cost": 20, "service": 35, "safety": 35},
-}
-DEFAULT_WEIGHTS = PERSONA_DEFAULT_WEIGHTS["single"]
-SOC_CATEGORY_DEFINITIONS = {
-    "medical": {
-        "label": "의료",
-        "aliases": ["medical", "hospital", "clinic", "pharmacy", "emergency"],
-        "targetCount": 3,
-    },
-    "transport": {
-        "label": "교통",
-        "aliases": ["transport", "subway", "station", "busStop", "bus_stop", "transferCenter", "transfer_center"],
-        "targetCount": 4,
-    },
-    "convenience": {
-        "label": "생활편의",
-        "aliases": ["convenience", "convenienceStore", "convenience_store", "mart", "bank", "laundry"],
-        "targetCount": 6,
-    },
-    "education": {
-        "label": "교육",
-        "aliases": ["education", "school", "daycare", "kindergarten", "elementarySchool", "elementary_school", "academy"],
-        "targetCount": 4,
-    },
-    "leisure": {
-        "label": "문화·체육",
-        "aliases": ["leisure", "library", "culture", "sports", "gym"],
-        "targetCount": 3,
-    },
-    "welfare": {
-        "label": "복지시설",
-        "aliases": ["welfare", "communityCenter", "community_center", "welfareCenter", "welfare_center", "seniorWelfare", "senior_welfare"],
-        "targetCount": 3,
-    },
-}
-SOC_PERSONA_WEIGHTS = {
-    "single": {"medical": 15, "transport": 30, "convenience": 35, "education": 5, "leisure": 10, "welfare": 5},
-    "family": {"medical": 15, "transport": 15, "convenience": 20, "education": 35, "leisure": 10, "welfare": 5},
-    "newlywed": {"medical": 15, "transport": 20, "convenience": 20, "education": 25, "leisure": 15, "welfare": 5},
-    "senior": {"medical": 35, "transport": 10, "convenience": 10, "education": 0, "leisure": 15, "welfare": 30},
+    "single": {"commute": 35, "cost": 35, "service": 20, "safety": 10},
+    "newlywed": {"commute": 30, "cost": 35, "service": 25, "safety": 10},
+    "family": {"commute": 20, "cost": 30, "service": 40, "safety": 10},
+    "senior": {"commute": 10, "cost": 30, "service": 45, "safety": 15},
 }
 
 
@@ -128,6 +92,10 @@ class Query:
     persona: str
     weights: dict[str, float]
     limit: int
+    offset: int = 0
+    commute_mode: str = "car"
+    prefer_medical: bool = False
+    prefer_education: bool = False
 
 
 def deposit_priority_response(payload: dict) -> dict:
@@ -181,6 +149,18 @@ def deposit_priority_response(payload: dict) -> dict:
     )
 
 
+FEED_KEY = re.compile(r"listing:feed-([A-Za-z0-9_]{1,32})-[a-f0-9]{24}")
+
+
+def active_listing(detail: dict, key: str) -> dict:
+    feed = detail.get("listingFeed") or {}
+    if feed.get("mode") == "live":
+        for row in feed.get("items", []):
+            if "listing:" + row["id"] == key:
+                return row
+    raise ValueError("매물 정보가 변경되었습니다. 매물 목록을 새로고침하세요.")
+
+
 def verify_trade_price(payload: dict) -> dict:
     """판정 요청을 서버가 가진 단지 데이터로 다시 맞춘다.
 
@@ -194,7 +174,12 @@ def verify_trade_price(payload: dict) -> dict:
     key = str(payload.get("key") or "")
     apartment_id = key[4:] if key.startswith("apt:") else None
     listing = re.fullmatch(r"listing:([^:]+)-L[1-4]", key)
-    if listing:
+    feed = FEED_KEY.fullmatch(key)
+    if key.startswith("listing:feed-") and not feed:
+        raise ValueError("매물 식별자가 올바르지 않습니다.")
+    if feed:
+        apartment_id = feed.group(1)
+    elif listing:
         apartment_id = listing.group(1)
     detail = None
     if apartment_id:
@@ -206,8 +191,12 @@ def verify_trade_price(payload: dict) -> dict:
         # Demo listing IDs identify their parent complex, whose address must also match the report.
         if candidate and candidate.get("id") == apartment_id:
             address = (payload.get("property") or {}).get("address")
-            if not listing or (address and address == candidate.get("address")):
+            if not (listing or feed) or (address and address == candidate.get("address")):
                 detail = candidate
+    if feed:
+        item = active_listing(detail or {}, key)
+        if item["deposit10k"] != payload.get("deposit10k"):
+            raise ValueError("현재 매물 보증금과 다릅니다. 매물 목록을 새로고침하세요.")
     notes = [payload["sourceDowngraded"]] if payload.get("sourceDowngraded") else []
     if price.get("source") == "trade":
         server_price = (detail or {}).get("price") or {}
@@ -293,92 +282,53 @@ def budget_target_value(item: dict, mode: str) -> float:
     return number(item.get("rentMonthly10k") or item.get("monthlyRent10k"))
 
 
-def cost_score_for_budget(target_value: float, budget_value: float, mode: str) -> float:
-    target = number(target_value)
-    budget = number(budget_value)
-    if not target:
-        return 50
-    if not budget:
-        return 0
-    usage_ratio = target / budget
-    if usage_ratio <= 1:
-        return clamp(100 - abs(1 - usage_ratio) * 72)
-    return clamp(100 - (usage_ratio - 1) * 600)
+def score_round(value: float) -> int:
+    """Match the browser's Math.round for nonnegative scores and times."""
+    return math.floor(value + 0.5)
 
 
-def soc_count_from_aliases(sources: list[dict], aliases: list[str]) -> tuple[float, bool]:
-    count = 0.0
-    has_value = False
-    for source in sources:
-        if not isinstance(source, dict):
-            continue
-        count = 0.0
-        has_value = False
-        for alias in aliases:
-            if alias in source:
-                count += number(source.get(alias))
-                has_value = True
-        if has_value:
-            return count, has_value
-    return count, has_value
+def cost_score_for_budget(target_value: float, budget_value: float) -> int | None:
+    if target_value <= 0 or budget_value <= 0:
+        return None
+    return score_round(clamp(100 - 200 * max(0, target_value / budget_value - 1)))
 
 
-def score_from_facility_count(count: float, target_count: float) -> float:
-    return clamp(45 + min(max(count, 0) / max(target_count, 1), 1) * 55)
+def weighted_score(scores: dict, weights: dict) -> tuple[int | None, dict]:
+    # Missing evidence contributes neither points nor denominator.
+    active = {key: weight if scores.get(key) is not None else 0 for key, weight in weights.items()}
+    total = sum(active.values())
+    if not total:
+        return None, active
+    points = sum(scores[key] * weight for key, weight in active.items() if weight)
+    return score_round(points / total), {key: 100 * weight / total for key, weight in active.items()}
 
 
-def soc_category_scores(area: dict) -> dict[str, int]:
-    base_score = clamp(number(area.get("serviceScore", area.get("socScore", 70)), 70))
-    soc = area.get("socSummary", {}) if isinstance(area.get("socSummary"), dict) else {}
-    evidence = area.get("evidence", {}) if isinstance(area.get("evidence"), dict) else {}
-    counts = soc.get("counts", {}) if isinstance(soc.get("counts"), dict) else {}
-    category_counts = (
-        soc.get("categoryCounts")
-        or soc.get("countsByCategory")
-        or evidence.get("socCategoryCounts")
-        or {}
-    )
-    category_scores = soc.get("categoryScores") or area.get("socCategoryScores") or evidence.get("socCategoryScores") or {}
-    scores: dict[str, int] = {}
-
-    for key, definition in SOC_CATEGORY_DEFINITIONS.items():
-        if key in category_scores:
-            scores[key] = round(clamp(number(category_scores.get(key), base_score)))
-            continue
-        if key == "transport":
-            scores[key] = round(clamp(number(area.get("transitScore"), base_score)))
-            continue
-        count, has_value = soc_count_from_aliases(
-            [category_counts, counts, evidence.get("socCounts", {})],
-            definition["aliases"],
-        )
-        scores[key] = round(score_from_facility_count(count, definition["targetCount"]) if has_value else base_score)
-    return scores
-
-
-def persona_soc_score(area: dict, persona: str) -> dict:
-    scores = soc_category_scores(area)
-    weights = SOC_PERSONA_WEIGHTS.get(persona, SOC_PERSONA_WEIGHTS["single"])
-    total_weight = sum(weights.values()) or 100
-    weighted = sum(number(scores.get(key), 70) * weight for key, weight in weights.items())
-    return {
-        "score": round(clamp(weighted / total_weight)),
-        "categoryScores": scores,
-        "weights": weights,
+def facility_scores(area: dict, query: Query) -> dict:
+    summary = area.get("socSummary") or {}
+    nearest = summary.get("nearestFacilities") or {}
+    radius = number(summary.get("radiusMeters"))
+    # The 'school' group also includes universities. Only count identified
+    # primary and secondary schools for the child education preference.
+    schools = [item for item in [nearest.get("school"), *(summary.get("sampleFacilities") or [])]
+               if item and item.get("category", "school") == "school"
+               and re.search(r"(초등|중|고등)학교$", str(item.get("name", "")))
+               and number(item.get("distanceMeters"), -1) >= 0]
+    facilities = {
+        "medical": nearest.get("hospital"),
+        "education": min(schools, key=lambda item: float(item["distanceMeters"]), default=None),
+        "park": nearest.get("park"),
     }
 
+    def proximity(facility: dict | None) -> int | None:
+        distance = number((facility or {}).get("distanceMeters"), -1)
+        if distance < 0 or radius <= 0:
+            return None
+        return score_round(clamp(100 * (1 - distance / radius)))
 
-def soc_summary_text(area: dict, persona: str, limit: int = 3) -> str:
-    scoring = persona_soc_score(area, persona)
-    category_keys = sorted(
-        (key for key, weight in scoring["weights"].items() if weight > 0),
-        key=lambda key: scoring["weights"][key],
-        reverse=True,
-    )[:limit]
-    return " · ".join(
-        f"{SOC_CATEGORY_DEFINITIONS[key]['label']} {scoring['categoryScores'].get(key, 0)}점"
-        for key in category_keys
-    )
+    scores = {key: proximity(facility) for key, facility in facilities.items()}
+    weights = {"medical": 3 if query.prefer_medical else 1, "education": 2 if query.prefer_education else 1}
+    service, _ = weighted_score(scores, weights)
+    return {"score": service, "scores": scores, "weights": weights, "facilities": facilities}
 
 
 def haversine_km(a_lat: float, a_lng: float, b_lat: float, b_lng: float) -> float:
@@ -391,32 +341,44 @@ def haversine_km(a_lat: float, a_lng: float, b_lat: float, b_lng: float) -> floa
     return radius * 2 * math.atan2(math.sqrt(h), math.sqrt(1 - h))
 
 
-def estimate_commute_minutes(area: dict, destination: str, destination_location: dict | None = None) -> int:
-    explicit = area.get("commuteMinutes", {}).get(destination) if destination_location is None else None
-    if explicit:
-        return int(explicit)
-
-    dest = destination_location or DESTINATIONS[destination]
-    km = haversine_km(float(area["lat"]), float(area["lng"]), dest["lat"], dest["lng"])
-    transfer_penalty = max(2, 10 - float(area.get("transitScore", 70)) / 15)
-    return int(round(10 + km * 2.65 + transfer_penalty))
-
-
-def recommendation_reason(area: dict, minutes: int, query: Query) -> str:
-    evidence = area.get("evidence", {})
-    safety_counts = evidence.get("safetyEnvCounts") or area.get("safetyEnvSummary", {}).get("counts", {})
-    target_value = round(budget_target_value(area, query.budget_mode))
-    budget_delta = round(float(query.budget) - target_value)
-    destination_label = query.destination_location.get("label") or DESTINATIONS[query.destination]["label"]
-    budget_text = "예산 내" if budget_delta >= 0 else f"예산 {abs(budget_delta)}만원 초과"
-    soc_text = soc_summary_text(area, query.persona)
-    budget_label = {"monthly": "월세", "jeonse": "전세", "sale": "매매"}.get(query.budget_mode, "월세")
-    return (
-        f"{destination_label}까지 {minutes}분, {budget_label} {target_value}만원, "
-        f"{soc_text}, "
-        f"치안시설 {safety_counts.get('police', 0)}개·CCTV {safety_counts.get('cctv', 0)}대 근거로 "
-        f"{budget_text} 생활권"
-    )
+def matching_scores(home: dict, area: dict, query: Query, price_area: dict) -> dict:
+    destination = query.destination_location
+    lat, lng = number(home.get("lat"), None), number(home.get("lng"), None)
+    minutes = None
+    if lat is not None and lng is not None:
+        km = haversine_km(lat, lng, destination["lat"], destination["lng"])
+        # Mirrors the distance estimates in route_adapters.fallback_route.
+        minutes = (max(5, score_round(4 + 2.5 * km)) if query.commute_mode == "car"
+                   else max(12, score_round(10 + 2.9 * km)))
+    # The apartment preview simulates prices. Rank using the observed area
+    # median, with its actual geographic scope exposed to the UI.
+    target = budget_target_value(price_area, query.budget_mode)
+    radius = number((area.get("socSummary") or {}).get("radiusMeters"))
+    in_range = (lat is not None and lng is not None and area.get("lat") is not None
+                and area.get("lng") is not None and radius > 0
+                and haversine_km(lat, lng, area["lat"], area["lng"]) * 1000 <= radius)
+    soc = facility_scores(area if in_range else {}, query)
+    adjusted = {
+        "commute": max(0, 100 - minutes) if minutes is not None else None,
+        "cost": cost_score_for_budget(target, query.budget),
+        "service": soc["score"],
+        "safety": soc["scores"]["park"],
+    }
+    total, effective = weighted_score(adjusted, query.weights)
+    mode = "자동차" if query.commute_mode == "car" else "대중교통"
+    commute = f"{mode} 약 {minutes}분" if minutes is not None else "통근 정보 없음"
+    price = f"{price_area.get('name', '')} 생활권 중앙값 {target:,g}만원" if target else "가격 자료 없음"
+    covered = sum(weight for key, weight in query.weights.items() if adjusted[key] is not None)
+    return {
+        "minutes": minutes, "commuteMode": query.commute_mode, "total": total,
+        "adjusted": adjusted, "effectiveWeights": effective, "matchBudget10k": target or None,
+        "matchCoverage": 100 * covered / sum(query.weights.values()),
+        "matchPriceArea": price_area.get("name") if target else None,
+        "matchFacilityArea": area.get("name") if in_range else None,
+        "serviceScore": soc["score"], "socCategoryScores": soc["scores"],
+        "socPersonaWeights": soc["weights"], "matchFacilities": soc["facilities"],
+        "reasonText": f"{commute} · {price}",
+    }
 
 
 def normalize_query(raw: dict[str, list[str]]) -> Query:
@@ -425,7 +387,7 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
             value = float(raw.get(name, [default])[0])
         except (TypeError, ValueError):
             value = default
-        return clamp(value, minimum, maximum)
+        return clamp(value, minimum, maximum) if math.isfinite(value) else default
 
     destination = raw.get("destination", ["gangnam"])[0]
     if destination not in DESTINATIONS:
@@ -457,6 +419,9 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
             "address": destination_address or destination_query,
         }
 
+    if not (-90 <= destination_location["lat"] <= 90 and -180 <= destination_location["lng"] <= 180):
+        raise ValueError("목적지 좌표를 확인하세요.")
+
     persona = raw.get("persona", ["single"])[0]
     if persona not in VALID_PERSONAS:
         persona = "single"
@@ -465,7 +430,15 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
     if budget_mode not in VALID_BUDGET_MODES:
         budget_mode = "monthly"
 
-    default_weights = PERSONA_DEFAULT_WEIGHTS.get(persona, DEFAULT_WEIGHTS)
+    commute_mode = "transit" if raw.get("commuteMode", [""])[0] == "transit" else "car"
+    default_weights = dict(PERSONA_DEFAULT_WEIGHTS[persona])
+    if commute_mode == "transit":
+        default_weights["commute"] += 5
+        default_weights["cost"] -= 5
+
+    def preference(key: str, default: bool) -> bool:
+        return raw.get(key, [str(default)])[0].lower() in {"1", "true", "yes", "on"}
+
     weights = {
         "commute": number("commuteWeight", default_weights["commute"], 0, 100),
         "cost": number("costWeight", default_weights["cost"], 0, 100),
@@ -480,8 +453,7 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
 
     budget_min, budget_max = BUDGET_LIMITS[budget_mode]
     budget = number("budget", 0, budget_min, budget_max)
-    # 예산이 0이면 cost_score_for_budget이 모든 후보에 0점을 주고, 순위는 나오지만
-    # 총점만 눌린 결과가 정상처럼 내려간다. 조용히 틀린 순위 대신 입력을 요구한다.
+    # 예산 입력 없이 주거비 점수를 산출하지 않는다.
     if not budget:
         label = {"monthly": "월 주거 예산", "jeonse": "전세 예산", "sale": "매매 예산"}[budget_mode]
         raise ValueError(f"입력 필요 · {label}")
@@ -493,8 +465,12 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
         destination_query=destination_query,
         destination_location=destination_location,
         persona=persona,
-        weights=weights,
+        weights=weights if any(weights.values()) else default_weights,
         limit=max(1, min(limit, 50)),
+        offset=int(number("offset", 0, 0, 1_000_000)),
+        commute_mode=commute_mode,
+        prefer_medical=preference("preferMedical", persona in {"family", "senior"}),
+        prefer_education=preference("preferEducation", persona == "family"),
     )
 
 
@@ -521,7 +497,7 @@ def compact_location_text(value: object) -> str:
 def seoul_dong_parts(*values: object) -> dict:
     text = " ".join(str(value or "") for value in values)
     compact = compact_location_text(text)
-    district_match = re.search(r"서울(?:특별시)?([가-힣]+구)", compact)
+    district_match = re.search(r"서울(?:특별시|시)?([가-힣]+구)", compact)
     tail = compact[district_match.end():] if district_match else ""
     dong_match = re.search(r"([가-힣]+동(?:\d가)?)", tail) if district_match else None
     road_match = re.search(r"([가-힣0-9]+(?:대로|로|길)(?:\d+길)?)", tail) if district_match else None
@@ -891,6 +867,21 @@ def location_suggestions_response(raw: dict[str, list[str]]) -> dict:
             suggestions.append(suggestion)
             if len(suggestions) >= limit:
                 break
+    if should_search_kakao and not suggestions and compact_query.endswith("역"):
+        # Only exact names with an existing reference point. These are nearby
+        # centers, not verified station exits or walking routes.
+        stations = {"강남역": DESTINATIONS["gangnam"], "서울역": DESTINATIONS["seoulStation"]}
+        for area in load_dataset()["areas"]:
+            if area.get("station") and AREA_ADDRESSES.get(area["id"]):
+                stations[area["station"]] = {**area, "address": AREA_ADDRESSES[area["id"]]}
+        station = stations.get(compact_query)
+        if station:
+            nearby = normalize_location_suggestion({
+                "label": f"{compact_query} 인근", "address": station["address"], "source": "local_station",
+                "lat": station["lat"], "lng": station["lng"],
+            })
+            if nearby["selectable"]:
+                suggestions.append(nearby)
     if should_search_kakao and not suggestions:
         suggestions = local_apartment_name_suggestions(query, limit)
 
@@ -910,8 +901,7 @@ def location_suggestions_response(raw: dict[str, list[str]]) -> dict:
     hint = ""
     if not deduped and compact_query:
         if not credential_status().get("kakao"):
-            hint = ("역·회사 이름 검색은 지도 검색(카카오) 연결 필요 → 현재 조회 불가. "
-                    "근처 동 이름(예: 역삼동, 서초동) 또는 '구 + 동' 입력 필요")
+            hint = "일치하는 장소를 찾지 못했습니다. 가까운 동 이름이나 구와 동을 함께 입력하세요."
         else:
             hint = "검색 결과 없음. 서울특별시 내 '구 + 동' 또는 도로명 주소 입력 필요"
     return {
@@ -1009,48 +999,39 @@ def known_locations() -> dict[str, dict]:
 
 
 def score_area(area: dict, query: Query) -> dict:
-    custom_destination = query.destination_location if query.destination_query else None
-    minutes = estimate_commute_minutes(area, query.destination, custom_destination)
-    commute_score = clamp(105 - minutes * 1.18)
-    cost_score = cost_score_for_budget(budget_target_value(area, query.budget_mode), query.budget, query.budget_mode)
-    safety_env_score = round(float(area.get("safetyScore", 70)) * 0.58 + float(area.get("carbonScore", 70)) * 0.42)
-    soc_scoring = persona_soc_score(area, query.persona)
-    adjusted = {
-        "commute": clamp(commute_score),
-        "cost": clamp(cost_score),
-        "service": soc_scoring["score"],
-        "safety": clamp(safety_env_score),
+    return {
+        **area,
+        **matching_scores(area, area, query, area),
+        "destination": query.destination,
+        "destinationLabel": query.destination_location.get("label") or DESTINATIONS[query.destination]["label"],
+        "destinationAddress": query.destination_location.get("address") or DESTINATIONS[query.destination]["address"],
+        "representativeAddress": AREA_ADDRESSES.get(area["id"], f"{area.get('district', '')} {area.get('station', '')}".strip()),
+        "baseServiceScore": area.get("serviceScore"),
     }
 
-    total_weight = sum(query.weights.values()) or sum(DEFAULT_WEIGHTS.values())
-    weighted = sum(adjusted[key] * query.weights[key] for key in query.weights)
-    data_confidence = (float(area.get("dataReadiness", 80)) - 80) * 0.12
-    total = clamp(weighted / total_weight + data_confidence)
 
-    result = dict(area)
-    result.update(
-        {
-            "total": round(total),
-            "minutes": minutes,
-            "adjusted": {key: round(value) for key, value in adjusted.items()},
-            "destination": query.destination,
-            "destinationLabel": query.destination_location.get("label") or DESTINATIONS[query.destination]["label"],
-            "destinationAddress": query.destination_location.get("address") or DESTINATIONS[query.destination]["address"],
-            "representativeAddress": AREA_ADDRESSES.get(area["id"], f"{area.get('district', '')} {area.get('station', '')}".strip()),
-            "serviceScore": soc_scoring["score"],
-            "baseServiceScore": area.get("serviceScore", 0),
-            "socCategoryScores": soc_scoring["categoryScores"],
-            "socPersonaWeights": soc_scoring["weights"],
-            "reasonText": recommendation_reason(area, minutes, query),
-        }
-    )
-    return result
+def matching_order(item: dict) -> tuple:
+    return (-item["matchCoverage"], -(item["total"] or 0),
+            item.get("matchBudget10k") if item["effectiveWeights"]["cost"] else math.inf,
+            item.get("name", ""), item["id"])
+
+
+def matching_meta(query: Query, count: int) -> dict:
+    return {
+        "weights": query.weights, "commuteMode": query.commute_mode,
+        "preferMedical": query.prefer_medical, "preferEducation": query.prefer_education,
+        "note": ("자료가 있는 비중이 높은 순으로 정렬하고 동률이면 점수순으로 표시합니다. "
+                 "거리로 추정한 통근 시간과 생활권 전월세 중앙값, 병원·초중고·공원 접근성을 사용합니다. "
+                 "safety 항목은 공원 접근성이며 범죄나 계약 위험은 점수에 포함하지 않습니다."),
+        "offset": query.offset, "returned": max(0, min(query.limit, count - query.offset)),
+        "totalCandidates": count,
+    }
 
 
 def recommendations(query: Query) -> dict:
     dataset = load_dataset()
     scored = [score_area(area, query) for area in dataset["areas"]]
-    scored.sort(key=lambda area: (-area["total"], budget_target_value(area, query.budget_mode) or 999999, area["name"]))
+    scored.sort(key=matching_order)
     return {
         "meta": {
             **dataset.get("meta", {}),
@@ -1062,108 +1043,56 @@ def recommendations(query: Query) -> dict:
             "persona": query.persona,
             "budget": query.budget,
             "budgetMode": query.budget_mode,
-            "weights": query.weights,
-            "returned": min(query.limit, len(scored)),
-            "totalCandidates": len(scored),
+            **matching_meta(query, len(scored)),
             "integrations": credential_status(),
         },
-        "results": scored[: query.limit],
+        "results": scored[query.offset:query.offset + query.limit],
     }
 
 
-def estimate_apartment_commute_minutes(apartment: dict, area: dict, query: Query) -> int:
-    custom_destination = query.destination_location if query.destination_query else None
-    base_minutes = estimate_commute_minutes(area, query.destination, custom_destination)
-    destination_location = query.destination_location
-    apartment_distance = haversine_km(
-        float(apartment["lat"]),
-        float(apartment["lng"]),
-        destination_location["lat"],
-        destination_location["lng"],
-    )
-    area_distance = haversine_km(
-        float(area["lat"]),
-        float(area["lng"]),
-        destination_location["lat"],
-        destination_location["lng"],
-    )
-    return round(clamp(base_minutes + (apartment_distance - area_distance) * 2.2, 10, 120))
+def price_area_index(areas: list[dict]) -> dict:
+    result = {}
+    for area in areas:
+        evidence = area.get("evidence") or {}
+        if not evidence.get("rentDistrict") or evidence.get("rentFallbackUsed"):
+            continue
+        for dong in evidence.get("rentDongs") or []:
+            result[(evidence["rentDistrict"], dong)] = area
+    return result
 
 
-def apartment_recommendation_reason(apartment: dict, area: dict, market: dict, minutes: int, query: Query) -> str:
-    target_value = round(budget_target_value(market, query.budget_mode))
-    budget_delta = round(float(query.budget) - target_value)
-    budget_text = "예산 내" if budget_delta >= 0 else f"예산 {abs(budget_delta)}만원 초과"
-    soc_text = soc_summary_text(area, query.persona)
-    budget_label = {"monthly": "월세", "jeonse": "전세", "sale": "매매"}.get(query.budget_mode, "월세")
-    return (
-        f"{query.destination_location.get('label') or DESTINATIONS[query.destination]['label']}까지 {minutes}분, {budget_label} {target_value}만원, "
-        f"{area.get('name', '')} 기준 {soc_text}를 반영한 "
-        f"{budget_text} 아파트"
-    )
-
-
-def score_apartment(apartment: dict, query: Query) -> dict:
+def score_apartment(apartment: dict, query: Query, price_areas: dict | None = None) -> dict:
     area = nearest_living_area(apartment)
-    market = estimate_market(apartment, area)
-    preview = build_property_preview(apartment, query.destination)
-    minutes = estimate_apartment_commute_minutes(apartment, area, query)
-    commute_score = clamp(105 - minutes * 1.18)
-    cost_score = cost_score_for_budget(budget_target_value(market, query.budget_mode), query.budget, query.budget_mode)
-    neighborhood_safety = float(area.get("safetyScore", 70)) * 0.58 + float(area.get("carbonScore", 70)) * 0.42
-    property_safety = 100 - float(preview.get("riskScore") or 0)
-    safety_score = neighborhood_safety * 0.85 + property_safety * 0.15
-    soc_scoring = persona_soc_score(area, query.persona)
-    adjusted = {
-        "commute": clamp(commute_score),
-        "cost": clamp(cost_score),
-        "service": soc_scoring["score"],
-        "safety": clamp(safety_score),
-    }
-    total_weight = sum(query.weights.values()) or sum(DEFAULT_WEIGHTS.values())
-    weighted = sum(adjusted[key] * query.weights[key] for key in query.weights)
-    data_confidence = (float(area.get("dataReadiness", 80)) - 80) * 0.12
-    total = clamp(weighted / total_weight + data_confidence)
-
+    if price_areas is None:
+        price_areas = price_area_index(load_dataset()["areas"])
+    district = re.sub(r"^서울(?:특별시)?\s*", "", apartment.get("district") or "")
+    price_area = price_areas.get((district, apartment.get("dong")), {})
+    scores = matching_scores(apartment, area, query, price_area)
+    # Use the same geographic boundary for the detail panel as for ranking.
+    facilities = area if scores["matchFacilityArea"] else {}
     return {
         **apartment,
+        **scores,
         "propertyType": "apartment",
-        "total": round(total),
-        "minutes": minutes,
-        "adjusted": {key: round(value) for key, value in adjusted.items()},
         "destination": query.destination,
         "destinationLabel": query.destination_location.get("label") or DESTINATIONS[query.destination]["label"],
         "destinationAddress": query.destination_location.get("address") or DESTINATIONS[query.destination]["address"],
         "representativeAddress": apartment.get("address", ""),
-        "rentMonthly10k": market.get("monthlyRent10k", 0),
-        "deposit10k": market.get("monthlyDeposit10k", 0),
-        "jeonse10k": market.get("recentJeonse10k", 0),
-        "sale10k": market.get("recentSale10k", 0),
-        "pricePreview": preview,
-        "priceSourceMode": market.get("sourceMode", "public_area_proxy"),
-        "transitScore": area.get("transitScore", 0),
-        "serviceScore": soc_scoring["score"],
-        "baseServiceScore": area.get("serviceScore", 0),
-        "socCategoryScores": soc_scoring["categoryScores"],
-        "socPersonaWeights": soc_scoring["weights"],
-        "safetyScore": area.get("safetyScore", 0),
-        "carbonScore": area.get("carbonScore", 0),
-        "dataReadiness": area.get("dataReadiness", 80),
-        "socSummary": area.get("socSummary", {}),
-        "safetyEnvSummary": area.get("safetyEnvSummary", {}),
-        "recommendedFor": area.get("recommendedFor", []),
-        "livingArea": {
-            "id": area.get("id", ""),
-            "name": area.get("name", ""),
-            "district": area.get("district", ""),
-            "station": area.get("station", ""),
-        },
+        "rentMonthly10k": price_area.get("rentMonthly10k"),
+        "deposit10k": price_area.get("deposit10k"),
+        "jeonse10k": price_area.get("jeonse10k"),
+        "priceSourceMode": "area_median" if price_area else "unavailable",
+        "socSummary": facilities.get("socSummary", {}),
+        "safetyEnvSummary": facilities.get("safetyEnvSummary", {}),
+        "livingArea": {key: facilities.get(key, "") for key in ("id", "name", "district", "station", "lat", "lng")},
         "evidence": {
-            **area.get("evidence", {}),
-            "priceSourceMode": market.get("sourceMode", "public_area_proxy"),
-            "livingAreaName": area.get("name", ""),
+            **{key: value for key, value in facilities.get("evidence", {}).items()
+               if not key.startswith("rent") and key != "matchedRentRecords"},
+            **{key: value for key, value in price_area.get("evidence", {}).items()
+               if key.startswith("rent") or key == "matchedRentRecords"},
+            "priceSourceMode": "area_median" if price_area else "unavailable",
+            "livingAreaName": scores["matchFacilityArea"],
         },
-        "reasonText": apartment_recommendation_reason(apartment, area, market, minutes, query),
     }
 
 
@@ -1171,13 +1100,19 @@ def apartment_recommendations(query: Query) -> dict:
     area_dataset = load_dataset()
     apartment_dataset, source_mode, source_error = load_apartment_dataset()
     apartments = apartment_dataset.get("apartments", [])
-    scored = [score_apartment(apartment, query) for apartment in apartments]
-    scored.sort(key=lambda item: (-item["total"], budget_target_value(item, query.budget_mode) or 999999, item.get("name", "")))
+    price_areas = price_area_index(area_dataset["areas"])
+    scored = [score_apartment(apartment, query, price_areas) for apartment in apartments]
+    scored.sort(key=matching_order)
+    # Keep preview data available for the map, without ranking on it.
+    for item in scored[query.offset:query.offset + query.limit]:
+        item["pricePreview"] = build_property_preview(item, query.destination)
+        item["sale10k"] = item["pricePreview"].get("sale10k")
     apartment_meta = apartment_dataset.get("meta", {})
     return {
         "meta": {
             **area_dataset.get("meta", {}),
             "matchingUnit": "apartment",
+            "fullyCovered": sum(item["matchCoverage"] == 100 for item in scored),
             "destination": query.destination,
             "destinationLabel": query.destination_location.get("label") or DESTINATIONS[query.destination]["label"],
             "destinationAddress": query.destination_location.get("address") or DESTINATIONS[query.destination]["address"],
@@ -1186,9 +1121,7 @@ def apartment_recommendations(query: Query) -> dict:
             "persona": query.persona,
             "budget": query.budget,
             "budgetMode": query.budget_mode,
-            "weights": query.weights,
-            "returned": min(query.limit, len(scored)),
-            "totalCandidates": len(scored),
+            **matching_meta(query, len(scored)),
             "apartmentSource": apartment_meta.get("source", {}),
             "apartmentSourceMode": source_mode,
             "apartmentSourceError": source_error,
@@ -1197,7 +1130,7 @@ def apartment_recommendations(query: Query) -> dict:
             "prototypeRecords": int(apartment_meta.get("prototypeRecords") or 0),
             "integrations": integration_status(),
         },
-        "results": scored[: query.limit],
+        "results": scored[query.offset:query.offset + query.limit],
     }
 
 
@@ -1377,6 +1310,11 @@ class Handler(BaseHTTPRequestHandler):
                     # 앞뒤 공백을 지운 뒤 검사한다(" apt:MADEUP"이 단지 검사를 건너뛰던 문제, 재점검 Astra-17).
                     feedback_key = str(payload.get("key") or "").strip()
                     payload["key"] = feedback_key
+                    if feedback_key.startswith("listing:feed-"):
+                        feed = FEED_KEY.fullmatch(feedback_key)
+                        if not feed:
+                            raise ValueError("매물 키 오류")
+                        active_listing(property_detail_response({"id": [feed.group(1)]})["detail"], feedback_key)
                     if feedback_key.startswith("apt:"):
                         try:
                             exists = property_detail_response({"id": [feedback_key[4:]]})["detail"].get("id") == feedback_key[4:]
@@ -1500,6 +1438,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/public-cctv":
                 self.send_json(HTTPStatus.OK, public_cctv_response(parse_qs(parsed.query)))
+                return
+            if path == "/api/listing-feed":
+                self.send_json(HTTPStatus.OK, listings_for(single_value(parse_qs(parsed.query), "id")))
                 return
             if path == "/api/property-detail":
                 self.send_json(HTTPStatus.OK, property_detail_response(parse_qs(parsed.query)))

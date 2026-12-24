@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from apartment_adapters import apartment_credential_status, load_apartment_dataset
+from listing_feed import listings_for
 from property_model import build_property_detail, build_property_preview, property_agent_answer
 from real_estate_price_adapters import price_credential_status
 
@@ -59,6 +60,7 @@ def property_detail_response(raw: dict[str, list[str]]) -> dict:
     apartment = find_apartment(raw)
     apartments, meta, source_mode, source_error = load_apartments()
     detail = build_property_detail(apartment)
+    detail["listingFeed"] = listings_for(apartment["id"])
     return {
         "ok": True,
         "detail": detail,
