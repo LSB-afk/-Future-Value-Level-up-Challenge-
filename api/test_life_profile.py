@@ -100,12 +100,13 @@ class LifeProfileTest(unittest.TestCase):
 
     def test_current_rent_is_not_the_budget(self):
         for text in ("월세 60 내고 있는데 50 이하로 옮기고 싶어요", "월세 45에 살고 있는데 더 싼 곳으로 가고 싶어요", "월세 60씩 내고 있어요", "월세가 60이었어요", "지금 월세 70이에요",
-                     "전세 1억 후반대 찾아요", "전세 2억 중반", "월세 50만원 초반", "반전세 1억에 20"):
+                     "전세 1억 후반대 찾아요", "전세 2억 중반", "월세 50만원 초반", "반전세 1억에 20", "전세 1억대 후반까지 볼 수 있어요", "월세 50만원대 초반이면 좋겠어요",
+                     "전세 1억대로 구하고 싶어요", "월세 60 말고 50까지요"):
             result, _ = read(text)
             self.assertIsNone(result["budget"], text)
             self.assertTrue(result["unread"], text)
         for text, expected in (("지금 전세 2억 정도 찾고 있어요", 20000), ("현재 예산은 월세 60까지예요", 60), ("월세 50에 살고 싶어요", 50), ("월세 50만 내고 싶어요", 50),
-                               ("월세 60에 살 집 찾아요", 60), ("현재 월세 70에서 50 이하로 줄이고 싶어요", 50)):
+                               ("월세 60에 살 집 찾아요", 60), ("월세는 50만원 이하였으면 좋겠어요", 50), ("전세 2억 이하였으면 해요", 20000), ("월세 50 정도였으면 좋겠어요", 50), ("현재 월세 70에서 50 이하로 줄이고 싶어요", 50)):
             self.assertEqual((read(text)[0]["budget"] or {}).get("value10k"), expected, text)
         for text in ("관리비 불포함 월세 60", "월세 60 관리비 미포함"):
             self.assertFalse(read(text)[0]["budget"]["includesMaintenance"], text)
@@ -116,7 +117,44 @@ class LifeProfileTest(unittest.TestCase):
                             ("둔산동에서 일해요", "둔산동")):
             result, _ = read(text)
             self.assertIn(place, result["destination"]["label"], text)
-            self.assertEqual(result["outside"], [], text)
+            self.assertNotIn("두 번째 목적지", "".join(result["outside"]), text)
+        for text, place in (("관저동에서 둔산동 다녀요", "둔산동"), ("관저동에서 둔산동에 있는 회사로 출근해요", "둔산동"), ("둔산동 말고 봉명동으로 출근해요", "봉명동"),
+                            ("둔산동으로 이직해서 집 알아봐요", "둔산동")):
+            self.assertIn(place, read(text)[0]["destination"]["label"], text)
+        for text in ("대전으로 이직해서 둔산동 아파트 알아보는 중이에요", "이직하게 돼서 관저동 월세 알아봐요", "회사 옮겨서 둔산동 쪽으로 찾고 있어요"):
+            self.assertIsNone(read(text)[0]["destination"], text)
+
+    def test_every_leftover_part_is_shown(self):
+        for text, area in (("둔산동 월세 60 이하 찾아요", "지역(둔산동)"), ("회사는 둔산동인데 노은동 쪽에 살고 싶어요", "지역(노은동)")):
+            self.assertIn(area, read(text)[0]["outside"], text)
+        self.assertEqual(read("관저동에서 둔산동으로 출근해요")[0]["outside"], [])
+        for text, rest in (("편의점 가깝고 엘리베이터 있고 베란다 있는 집", "베란다 있는 집"), ("술집 많은 곳은 피하고 싶고 편의점은 가까웠으면 해요", "술집 많은 곳은 피하고 싶고"),
+                           ("언덕 없고 편의점 가까운 집", "언덕 없고"), ("풀옵션이고 역세권이면 좋겠어요", "풀옵션이고"), ("편의점은 가깝고 도로변은 피해주세요", "도로변은 피해주세요")):
+            self.assertEqual(read(text)[0]["unread"], [rest], text)
+        self.assertEqual(read("25살 대학생이고 혼자 살고 편의점 가까운 집 찾아요")[0]["unread"], [])
+
+    def test_no_worry_about_something_is_a_wish(self):
+        for text, key in (("주차 걱정 안 해도 되는 단지면 좋겠어요", "parking"), ("소음 신경 안 쓰이는 집이면 좋겠어요", "noise"), ("관리비 부담 없는 집", "maintenance"),
+                          ("층간소음 스트레스 없는 곳", "noise"), ("주차가 불편하지 않았으면 좋겠어요", "parking"), ("관리비가 많이 나오지 않았으면 좋겠어요", "maintenance")):
+            result, found = read(text)
+            self.assertEqual((set(found), result["skipped"]), ({key}, []), text)
+        for text in ("소음은 신경 안 써요", "주차는 신경 쓰지 않아요"):
+            self.assertEqual(read(text)[1], {}, text)
+
+    def test_minutes_without_a_vehicle_are_walking_minutes(self):
+        for text, expected in (("역까지 5분 거리면 좋겠어요", {"station": 300}), ("지하철역 5분 거리", {"station": 300}), ("마트까지 5분이면 좋겠어요", {"mart": 300}),
+                               ("집에서 5분 거리 편의점", {"convenience": 300}), ("역에서 10분 이내", {"station": 600}), ("역까지 12분", {"station": 720}), ("학교까지 15분 이내면 좋겠어요", {"education": 900}), ("초등학교 10분 거리", {"education": 600}), ("공원에서 30분씩 뛰어요", {"park": 800}), ("산책 30분 정도 해요", {"park": 800}),
+                               ("역까지 버스로 10분", {}), ("차로 5분 거리 마트", {}), ("역까지 10분 이상 걸려도 괜찮아요", {})):
+            self.assertEqual({key: limit for key, (_, limit) in read(text)[1].items()}, expected, text)
+
+    def test_only_and_never_give_up_are_musts(self):
+        for text, key in (("역세권 아니면 안 봐요", "station"), ("신축 아니면 안 가요", "newness"), ("역세권만큼은 포기하기 싫어요", "station"), ("주차는 포기하고 싶지 않아요", "parking")):
+            self.assertEqual({k: v[0] for k, v in read(text)[1].items()}, {key: "must"}, text)
+        for text, key in (("지금 신축 사는데 층간소음이 심해요", "newness"), ("지금은 역 근처 사는데 시끄러워서 이사하려고요", "station"), ("구축도 나쁘지 않아요", "newness"),
+                          ("대학병원에서 일하는 간호사예요", "medical"), ("헬스장에서 일해요", "gym")):
+            self.assertNotIn(key, read(text)[1], text)
+        self.assertEqual(read("지금 사는 집은 편의점이 멀어서 불편해요")[1], {"convenience": ("prefer", 300)})
+        self.assertEqual(read("꼭 필요한 것: 역세권, 주차 / 있으면 좋은 것: 카페")[1], {"station": ("must", 800), "cafe": ("prefer", 300), "parking": ("must", None)})
 
     def test_distances_to_other_places_are_not_borrowed(self):
         for text in ("회사는 걸어서 10분 편의점은 집 앞", "편의점 가까운 곳 회사까지 도보 10분"):
