@@ -47,6 +47,7 @@
       document.head.appendChild(script);
     });
     const pyodide = await loadPyodide();
+    await pyodide.loadPackage("sqlite3");  // Pyodide는 표준 라이브러리에서 sqlite3를 따로 뺐다. movevalue_api가 불러온다.
     pyodide.FS.mkdirTree("/movevalue/api");
     pyodide.FS.mkdirTree("/movevalue/data");
     const files = await Promise.all([
