@@ -18,12 +18,17 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from public_files import CITY, data_file, osm, position, read_csv, road_key
+from movevalue_adapters import load_facilities
+from public_files import CITY, data_file, osm, position, read_csv, road_key, station_points
 
 OUTPUT_PATH = Path(__file__).resolve().parents[1] / "data" / "apartments.daejeon.snapshot.json"
 APARTMENT_KIND = "1"  # 단지종류: 1 아파트, 2 연립, 3 다세대
 NAME_ROAD_METERS = 250  # 같은 이름의 OSM 단지는 주소의 도로에서 이 거리 안에 있을 때만 쓴다
 AGREEMENT_METERS = 450  # 두 방법의 위치가 이보다 멀면 이름 일치를 버린다
+# 상가정보 소분류 → 생활 조건 키(api/life_profile.py의 distance 조건과 같아야 한다)
+STORE_KINDS = {"편의점": "convenience", "슈퍼마켓": "mart", "카페": "cafe", "약국": "pharmacy", "동물병원": "vet",
+               "세탁소": "laundry", "헬스장": "gym", "독서실/스터디 카페": "study"}
+FACILITY_KINDS = {"hospital": "medical", "school": "education", "park": "park"}
 MAX_NUMBER_GAP = 20  # 건물번호는 도로 시작점에서 약 10m마다 1씩 커지므로 약 200m 이내만 보간한다
 
 
@@ -56,6 +61,19 @@ def store_rows() -> list[dict]:
     with zipfile.ZipFile(data_file("stores.zip")) as archive:
         name = next(item for item in archive.namelist() if "대전" in item)
         return list(csv.DictReader(io.StringIO(archive.read(name).decode("utf-8-sig"))))
+
+
+def places_by_kind(stores: list[dict], locator: Locator) -> dict[str, list[tuple[tuple[float, float], str]]]:
+    places = defaultdict(list)
+    for row in stores:
+        if kind := STORE_KINDS.get(row["상권업종소분류명"]):
+            name, branch = row["상호명"].strip(), row["지점명"].strip()
+            places[kind].append(((float(row["위도"]), float(row["경도"])), name if branch in name else f"{name} {branch}"))
+    for item in load_facilities(stores, locator):
+        if kind := FACILITY_KINDS.get(item["category"]):
+            places[kind].append(((item["lat"], item["lng"]), item["name"]))
+    places["station"] = [(point, name) for name, point in station_points().items()]
+    return places
 
 
 class Locator:
@@ -121,7 +139,9 @@ def display_name(row: dict) -> str:
 
 
 def build() -> dict:
-    locator = Locator(store_rows())
+    stores = store_rows()
+    locator = Locator(stores)
+    places = places_by_kind(stores, locator)
     rows = [row for row in read_csv("complexes.csv")
             if row["주소"].startswith(CITY) and row["단지종류"].strip() == APARTMENT_KIND]
     apartments, missing = [], []
@@ -150,6 +170,9 @@ def build() -> dict:
             "buildingCount": int(row["동수"] or 0),
             "approvalDate": approval,
             "approvalYear": int(approval[:4]) if approval[:4].isdigit() else 0,
+            # 종류별 가장 가까운 곳 [이름, 직선거리 m]
+            "nearby": {kind: [name, round(distance)] for kind, items in places.items()
+                       for distance, name in [min((meters((lat, lng), point), name) for point, name in items)]},
         })
     apartments.sort(key=lambda item: (item["district"], item["dong"], item["name"], item["id"]))
     if len({item["id"] for item in apartments}) != len(apartments):
@@ -162,6 +185,8 @@ def build() -> dict:
                 "url": "https://www.data.go.kr/data/15106861/fileData.do",
                 "edition": "2026-08-31",
             },
+            "nearbySources": ["소상공인시장진흥공단 상가(상권)정보 2026-09(편의점·슈퍼마켓·카페·약국·동물병원·세탁소·헬스장·독서실·병원)",
+                              "© OpenStreetMap contributors(학교·공원·역)"],
             "coordinateSources": [
                 {"name": "소상공인시장진흥공단 상가(상권)정보 2026-09", "url": "https://www.data.go.kr/data/15083033/fileData.do"},
                 {"name": "© OpenStreetMap contributors (ODbL)", "url": "https://www.openstreetmap.org/copyright"},
@@ -173,7 +198,7 @@ def build() -> dict:
             "complete": True,
             "note": ("대전광역시 아파트 단지의 이름·주소·세대수·동수·사용승인일입니다. 원천에 좌표가 없어 같은 필지나 도로명주소의 "
                      "공개 좌표를 붙였고, street는 같은 도로의 건물번호로 추정한 대략 위치입니다. 위치를 찾지 못한 단지는 제외했습니다. "
-                     "난방·주차·관리방식은 원천에 없어 비워 둡니다."),
+                     "난방·주차·관리방식은 원천에 없어 비워 둡니다. nearby는 단지 좌표에서 종류별로 가장 가까운 곳까지의 직선거리(m)입니다."),
         },
         "apartments": apartments,
     }
@@ -181,7 +206,10 @@ def build() -> dict:
 
 def main() -> None:
     payload = build()
-    OUTPUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    # 단지 하나를 한 줄로 써서 파일을 줄이고 변경된 단지를 바로 볼 수 있게 한다.
+    homes = ",\n".join(json.dumps(item, ensure_ascii=False) for item in payload["apartments"])
+    meta_text = json.dumps(payload["meta"], ensure_ascii=False, indent=1)
+    OUTPUT_PATH.write_text(f'{{"meta": {meta_text},\n"apartments": [\n{homes}\n]}}\n', encoding="utf-8")
     meta = payload["meta"]
     print(f"wrote {OUTPUT_PATH.name}: {meta['recordsWithCoordinates']:,}/{meta['totalRecords']:,} {meta['coordinatePrecision']}")
     print("no coordinates:", [(item["name"], item["households"]) for item in meta["withoutCoordinates"]])

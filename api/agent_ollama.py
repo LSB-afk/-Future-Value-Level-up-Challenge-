@@ -70,6 +70,7 @@ KEEP_ALIVE = "30m"
 # 로컬 8B는 첫 호출에 모델을 램에 올리느라 수십 초가 걸린다.
 LOAD_TIMEOUT = 180
 PROBE_TIMEOUT = 3
+EXTRACT_TIMEOUT = 45
 
 # web_search는 Anthropic이 서버에서 돌려주던 기능이라 로컬 엔진에는 없다.
 # 프롬프트를 통째로 복제하는 대신 차이나는 부분만 덧붙인다.
@@ -147,6 +148,16 @@ def _tool_args(raw) -> dict:
         except json.JSONDecodeError:
             return {}
     return raw if isinstance(raw, dict) else {}
+
+
+def extract_json(system: str, text: str, schema: dict) -> dict:
+    """문장 하나를 정해진 JSON 모양으로 정리한다. 실패하면 예외를 던지고, 부르는 쪽이 규칙 결과만 쓴다."""
+    data = _api("/api/chat", {
+        "model": MODEL, "stream": False, "keep_alive": KEEP_ALIVE, "format": schema, "think": False,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+        "options": {"num_ctx": 4096, "num_predict": 1000, "temperature": TEMPERATURE},
+    }, EXTRACT_TIMEOUT)
+    return json.loads(data["message"]["content"])
 
 
 def agent_chat(messages: list[dict], context: str = "", report_state: dict | None = None) -> dict:

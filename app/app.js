@@ -76,8 +76,8 @@ const VOICE_WEIGHT_RULES = [
   },
   {
     key: "service",
-    label: "생활시설",
-    keywords: ["생활시설", "생활권", "병원", "의료", "학교", "교육", "아이", "자녀"]
+    label: "생활 조건",
+    keywords: ["생활 조건", "생활시설", "생활권", "병원", "의료", "학교", "교육", "아이", "자녀"]
   },
   {
     key: "safety",
@@ -142,6 +142,8 @@ const state = {
   commuteMode: DEFAULT_ROUTE_TRANSPORT_MODE,
   preferMedical: false,
   preferEducation: false,
+  lifeConditions: [],
+  mustMatched: 0,
   matchOffset: 0,
   fullyCovered: 0,
   apiMeta: null,
@@ -309,8 +311,8 @@ const destinationSearchOptions = Object.entries(destinationKeywords).map(([key, 
 const scoreTips = {
   commute: "선택한 이동 수단으로 목적지까지 걸리는 예상 시간",
   cost: "예산과 기준 생활권의 전월세 중앙값을 비교한 점수",
-  service: "기준 생활권의 병원·학교 접근성",
-  safety: "기준 생활권에서 공원까지의 거리"
+  service: "고른 생활 조건의 평균. 고르지 않으면 병원과 초·중·고까지의 거리",
+  safety: "단지에서 가장 가까운 공원까지의 거리"
 };
 
 const nodes = {
@@ -516,7 +518,7 @@ function directlyMentionedVoiceAxes(value) {
   const axisPatterns = {
     commute: /통근|출퇴근|출근|퇴근|교통|역세권|지하철|버스|회사|직장/,
     cost: /주거비|예산|가격|월세|전세|매매|보증금|관리비|가성비|저렴|싼|쌌/,
-    service: /생활시설|생활권|병원|학교|의료|교육/,
+    service: /생활\s*조건|생활시설|생활권|병원|학교|의료|교육/,
     safety: /공원|산책|녹지/
   };
   return WEIGHT_AXES.filter((key) => (
@@ -657,8 +659,8 @@ function applyVoiceWeights(transcript) {
   if (!weights) {
     const spoken = String(transcript || "").trim();
     state.voiceWeights.status = spoken
-      ? `인식: ${spoken} → 기준 미확인 (통근·예산·생활시설·공원 키워드 필요)`
-      : "음성 입력 없음 · 통근·예산·생활시설·공원 기준 재입력 필요";
+      ? `인식: ${spoken} → 기준 미확인 (통근·예산·생활 조건·공원 키워드 필요)`
+      : "음성 입력 없음 · 통근·예산·생활 조건·공원 기준 재입력 필요";
     renderControls();
     return;
   }
@@ -1400,6 +1402,7 @@ function buildRecommendationQuery() {
     commuteMode: state.commuteMode,
     preferMedical: state.preferMedical,
     preferEducation: state.preferEducation,
+    conditions: lifeProfile.queryValue(),
     offset: state.matchOffset,
     commuteWeight: state.weights.commute,
     costWeight: state.weights.cost,
@@ -1485,25 +1488,6 @@ function weightedMatchScore(scores, weights) {
   return { total: Math.round(points / sum), effectiveWeights };
 }
 
-function matchingFacilities(area) {
-  const summary = area.socSummary || {};
-  const nearest = summary.nearestFacilities || {};
-  const schools = [nearest.school, ...(summary.sampleFacilities || [])]
-    .filter((item) => item && (item.category || "school") === "school"
-      && /(초등|중|고등)학교$/.test(item.name) && Number.isFinite(item.distanceMeters) && item.distanceMeters >= 0)
-    .sort((a, b) => a.distanceMeters - b.distanceMeters);
-  const facilities = { medical: nearest.hospital || null, education: schools[0] || null, park: nearest.park || null };
-  const radius = summary.radiusMeters;
-  const scores = Object.fromEntries(Object.entries(facilities).map(([key, facility]) => {
-    const meters = facility?.distanceMeters;
-    const score = Number.isFinite(meters) && meters >= 0 && radius > 0
-      ? Math.round(clamp(100 * (1 - meters / radius))) : null;
-    return [key, score];
-  }));
-  const weights = { medical: state.preferMedical ? 3 : 1, education: state.preferEducation ? 2 : 1 };
-  return { facilities, scores, weights, service: weightedMatchScore(scores, weights).total };
-}
-
 // The same area medians, distances and missing-value policy as matching_scores in the API.
 function scoreApartmentCandidate(apartment, destination = currentDestinationCoordinates()) {
   const area = nearestNeighborhoodForApartment(apartment);
@@ -1516,12 +1500,12 @@ function scoreApartmentCandidate(apartment, destination = currentDestinationCoor
   const target = budgetTargetValue(priceArea) || null;
   const distance = haversineKm(apartment.lat, apartment.lng, area.lat, area.lng) * 1000;
   const inRange = apartment.lat != null && apartment.lng != null && distance <= area.socSummary?.radiusMeters;
-  const soc = matchingFacilities(inRange ? area : {});
+  const fit = lifeProfile.fitScores(apartment);
   const adjusted = {
     commute: minutes == null ? null : Math.max(0, 100 - minutes),
     cost: costScoreForBudget(target, state.budget),
-    service: soc.service,
-    safety: soc.scores.park
+    service: fit.service,
+    safety: fit.park?.score ?? null
   };
   const weights = requestedMatchWeights();
   const covered = WEIGHT_AXES.reduce((sum, key) => sum + (adjusted[key] == null ? 0 : weights[key]), 0);
@@ -1536,8 +1520,8 @@ function scoreApartmentCandidate(apartment, destination = currentDestinationCoor
     matchBudget10k: target, priceSourceMode: target ? "area_median" : "unavailable",
     rentMonthly10k: priceArea.rentMonthly10k, deposit10k: priceArea.deposit10k,
     jeonse10k: priceArea.jeonse10k, sale10k: apartment.pricePreview?.sale10k,
-    serviceScore: soc.service, socCategoryScores: soc.scores, socPersonaWeights: soc.weights,
-    matchFacilities: soc.facilities, socSummary: inRange ? area.socSummary : {},
+    serviceScore: fit.service, fitItems: fit.items, parkItem: fit.park, mustMissed: fit.missed, mustUnknown: fit.unknown,
+    socSummary: inRange ? area.socSummary : {},
     safetyEnvSummary: inRange ? area.safetyEnvSummary : {},
     evidence: inRange ? area.evidence : {},
     livingArea: inRange ? { id: area.id, name: area.name, station: area.station, district: area.district, lat: area.lat, lng: area.lng } : {}
@@ -1545,42 +1529,32 @@ function scoreApartmentCandidate(apartment, destination = currentDestinationCoor
 }
 
 function matchingExplanationHtml(selected) {
-  const basis = selected.livingArea || {};
   const weights = selected.effectiveWeights || {};
-  const facilities = selected.matchFacilities || {};
-  const radius = Number(selected.socSummary?.radiusMeters || 0);
   const formula = selected.commuteMode === "transit" ? "10분 + 1km당 2.9분, 최소 12분" : "4분 + 1km당 2.5분, 최소 5분";
   const target = selected.matchBudget10k;
-  const areaDistance = haversineKm(selected.lat, selected.lng, basis.lat, basis.lng);
-  const distanceText = Number.isFinite(areaDistance) ? ` (단지에서 직선 ${areaDistance.toFixed(1)}km)` : "";
-  const facilityText = (key) => {
-    const item = facilities[key];
-    return item && selected.socCategoryScores?.[key] != null
-      ? `${escapeHtml(item.name)} ${formatNumber(item.distanceMeters)}m` : "자료 없음";
+  const fitText = (item) => {
+    const limit = lifeProfile.valueText(item.kind, item.limit);
+    return `${escapeHtml(item.label)} · ${item.value == null ? "자료 없음" : `${escapeHtml(item.name)} ${lifeProfile.valueText(item.kind, item.value)} → ${item.score}점`} (기준 ${limit}${item.weight > 1 ? `, ${item.weight}배 반영` : ""})`;
   };
-  const names = { commute: "통근", cost: "주거비", service: "생활시설", safety: "공원 접근" };
+  const names = { commute: "통근", cost: "주거비", service: "생활 조건", safety: "공원 접근" };
   const terms = WEIGHT_AXES.filter((key) => weights[key] > 0)
     .map((key) => `${names[key]} ${selected.adjusted[key]} × ${Number(weights[key].toFixed(1))}%`);
   const missing = WEIGHT_AXES.filter((key) => selected.adjusted[key] == null).map((key) => names[key]);
   const gap = target > state.budget ? ` · 예산보다 ${formatBudgetValue(target - state.budget)} 높음` : "";
-  const schoolWeight = selected.socPersonaWeights?.education || 1;
-  const hospitalWeight = selected.socPersonaWeights?.medical || 1;
   return `<div class="match-explanation">
-    ${target && selected.matchPriceArea === selected.matchFacilityArea
-      ? `<p>${escapeHtml(selected.matchPriceArea)} 생활권 기준${distanceText}${gap}</p>`
-      : `${target ? `<p>주거비 기준은 ${escapeHtml(selected.matchPriceArea)} 생활권${gap}</p>` : ""}
-         ${selected.matchFacilityArea ? `<p>시설 기준은 ${escapeHtml(selected.matchFacilityArea)} 생활권 중심${distanceText}</p>` : ""}`}
+    ${target ? `<p>주거비 기준은 ${escapeHtml(selected.matchPriceArea)} 생활권${gap}</p>` : ""}
     ${selected.matchCoverage < 100 ? `<p>선택한 비중 중 ${Number(selected.matchCoverage.toFixed(1))}%만 계산에 반영했습니다.</p>` : ""}
     <details class="match-method">
       <summary>추천 점수 계산 근거</summary>
-      <p>선택한 비중에서 자료가 있는 비율이 높은 단지를 먼저 보여주고, 비율이 같으면 점수순으로 정렬합니다.</p>
+      <p>필수 조건에 맞는 단지를 먼저 보여주고, 그다음은 자료가 있는 비중이 높은 순, 점수순으로 정렬합니다.</p>
       <p>${terms.length ? `${terms.join(" + ")} ≈ ${selected.total}점` : "선택한 항목의 자료가 없어 계산할 수 없습니다."}</p>
       ${missing.length ? `<p>자료 부족으로 제외한 항목은 ${missing.join(", ")}입니다.</p>` : ""}
       <ul>
         <li>통근은 단지와 목적지 사이의 직선거리로 추정합니다. ${formula}입니다. 100점에서 1분당 1점을 뺍니다.</li>
         <li>단지의 구·동이 포함된 대전 2025년 전월세 거래 중앙값(15~85㎡)이 예산 이하면 100점, 초과하면 1%당 2점을 뺍니다. 보증금이 월세 240개월치를 넘는 준전세는 월세 중앙값에서 뺐습니다. 단지별 호가와 다를 수 있습니다.</li>
-        <li>병원 · ${facilityText("medical")}<br>초·중·고 · ${facilityText("education")}<br>공원 · ${facilityText("park")}</li>
-        <li>단지가 집계 반경 안에 있을 때만 생활권 중심에서 가장 가까운 표본 시설까지의 거리를 씁니다. ${radius ? `0m에서 100점, ${formatNumber(radius)}m에서 0점입니다.` : ""} 병원과 학교의 비율은 ${hospitalWeight} 대 ${schoolWeight}이며 자료가 있는 시설만 반영합니다.</li>
+        <li>생활 조건<br>${(selected.fitItems || []).map(fitText).join("<br>")}</li>
+        ${selected.parkItem ? `<li>공원 접근<br>${fitText(selected.parkItem)}</li>` : ""}
+        <li>거리는 단지에서 가장 가까운 곳까지의 직선거리입니다. 0m는 100점, 기준 거리는 0점이고 생활 조건은 각 점수의 평균입니다. 병원은 병원급 이상만 셉니다.</li>
       </ul>
       <p>점수 범위는 0~100점입니다. 치안과 전세 위험은 점수와 별도로 확인하세요.</p>
     </details>
@@ -1606,8 +1580,9 @@ function calculateFallback() {
   const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
   const scored = state.apartmentCandidates.map((apartment) => scoreApartmentCandidate(apartment, destination));
   state.fullyCovered = scored.filter((item) => item.matchCoverage === 100).length;
+  state.mustMatched = scored.filter((item) => !item.mustMissed && !item.mustUnknown).length;
   return scored
-    .sort((a, b) => b.matchCoverage - a.matchCoverage || (b.total ?? -1) - (a.total ?? -1)
+    .sort((a, b) => a.mustMissed - b.mustMissed || a.mustUnknown - b.mustUnknown || b.matchCoverage - a.matchCoverage || (b.total ?? -1) - (a.total ?? -1)
       || (a.effectiveWeights.cost ? a.matchBudget10k : Infinity) - (b.effectiveWeights.cost ? b.matchBudget10k : Infinity)
       || compare(a.name, b.name) || compare(a.id, b.id))
     .slice(state.matchOffset, state.matchOffset + MATCH_RESULT_LIMIT)
@@ -1633,6 +1608,7 @@ async function refreshRecommendations() {
       if (requestId !== state.requestId) return;
       state.apiMeta = payload.meta || state.apiMeta;
       state.fullyCovered = payload.meta?.fullyCovered ?? 0;
+      state.mustMatched = payload.meta?.mustMatched ?? 0;
       if (payload.meta?.destinationLocation?.lat != null && payload.meta?.destinationLocation?.lng != null) {
         state.destinationLocation = {
           label: payload.meta.destinationLabel || state.destinationQuery.trim() || payload.meta.destinationLocation.label || "목적지",
@@ -4568,7 +4544,7 @@ function renderBookmarkCompareTable() {
     { label: "전세가율", value: (item) => bookmarkValue(item.jeonseRatio, formatPercent) },
     { label: "전세 점검 기록", value: (item) => reviewMap.badge(item.reviewGrade) },
     { label: "세대수·준공", value: (item) => `${bookmarkValue(item.households, (value) => `${formatNumber(value)}세대`)} · ${bookmarkValue(item.approvalYear, (value) => `${value}년`)}` },
-    { label: "생활시설", value: (item) => bookmarkValue(item.serviceScore, (value) => `${formatNumber(value)}점`) },
+    { label: "생활 조건", value: (item) => bookmarkValue(item.serviceScore, (value) => `${formatNumber(value)}점`) },
     { label: "공원 접근", value: (item) => bookmarkValue(item.safetyScore, (value) => `${formatNumber(value)}점`) }
   ];
 
@@ -5051,6 +5027,8 @@ function renderCards() {
     const grade = reviewMap.gradeFor(item.id);
     const cost = item.matchBudget10k ? `생활권 ${formatBudgetValue(item.matchBudget10k)}` : "가격 자료 없음";
     fragment.querySelector(".card-facts").innerHTML = `${item.minutes == null ? "통근 자료 없음" : `${escapeHtml(transportModeLabel(item.commuteMode))} 약 ${item.minutes}분`} · ${escapeHtml(cost)} ${grade === "none" ? "" : reviewMap.badge(grade)}`;
+    const fitText = lifeProfile.cardText(item);
+    if (fitText) fragment.querySelector(".card-facts").insertAdjacentHTML("afterend", `<span class="card-fit">${escapeHtml(fitText)}</span>`);
     button.addEventListener("click", () => selectApartmentMatch(item.id, { source: "card", openDetailPanel: true }));
     const bookmarked = isBookmarked(item.id);
     bookmarkButton.textContent = bookmarked ? "★" : "☆";
@@ -5281,14 +5259,15 @@ function renderDetail() {
         <div class="score-list" aria-label="항목별 점수">
           ${scoreRow("통근", selected.adjusted.commute, scoreTips.commute)}
           ${scoreRow("주거비", selected.adjusted.cost, scoreTips.cost)}
-          ${scoreRow("생활시설", selected.adjusted.service, scoreTips.service)}
+          ${scoreRow("생활 조건", selected.adjusted.service, scoreTips.service)}
           ${scoreRow("공원 접근", selected.adjusted.safety, scoreTips.safety)}
         </div>
         ${matchingExplanationHtml(selected)}` : `
         <h3>단지 개요</h3>
         <p>${[selected.approvalYear && selected.approvalYear + "년 사용승인",selected.households && formatNumber(selected.households) + "세대",selected.buildingCount && selected.buildingCount + "개 동"].filter(Boolean).join(" · ")}</p>
-        <p>예산과 목적지로 추천을 받으면 통근 시간과 생활시설 접근성을 비교할 수 있습니다.</p>`}
+        <p>예산과 목적지로 추천을 받으면 통근 시간과 생활 조건을 비교할 수 있습니다.</p>`}
     </section>
+    ${lifeProfile.detailHtml(selected)}
     <section class="contract-overview">
       <h3>전세 계약 전 점검 ${reviewMap.badge(grade)}</h3>
       ${trade ? `<p>최근 전세 거래 ${formatMoney10k(trade)}</p>` : ""}
@@ -5863,7 +5842,10 @@ function renderControls() {
     nodes.cards.before(coverage);
   }
   coverage.hidden = !state.results.length || state.isLoading;
-  coverage.textContent = state.fullyCovered === matchCandidateCount()
+  const must = lifeProfile.scored().some((item) => item.level === "must");
+  coverage.textContent = must
+    ? `필수 조건에 모두 맞는 ${formatNumber(state.mustMatched)}개 단지를 먼저 보여줍니다. 맞지 않는 단지는 빼지 않고 뒤에 둡니다.`
+    : state.fullyCovered === matchCandidateCount()
     ? "모든 단지를 선택한 기준에 따라 점수순으로 표시합니다."
     : `전체 기준을 반영한 ${formatNumber(state.fullyCovered)}개 단지를 먼저 보여줍니다. 이후에는 자료가 있는 비중이 높은 순입니다.`;
 }
@@ -6399,6 +6381,7 @@ async function init() {
   bindEvents();
   bindAgentPanelEvents();
   initNavigation();
+  lifeProfile.init();
   render();
   window.lucide?.createIcons();
   await loadAreas();

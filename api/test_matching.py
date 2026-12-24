@@ -9,8 +9,8 @@ AREA = {
     "id": "test", "name": "기준 생활권", "lat": 37.5, "lng": 127,
     "rentMonthly10k": 80, "jeonse10k": 32000,
     "socSummary": {"radiusMeters": 1600, "nearestFacilities": {
-        "hospital": {"distanceMeters": 160}, "school": {"distanceMeters": 1280, "name": "예시중학교"},
-        "park": {"distanceMeters": 800},
+        "hospital": {"distanceMeters": 160}, "school": {"distanceMeters": 640, "name": "예시중학교"},
+        "park": {"distanceMeters": 400},
     }},
 }
 
@@ -110,9 +110,35 @@ class MatchingTest(unittest.TestCase):
     def test_university_is_not_a_child_education_facility(self):
         area = copy.deepcopy(AREA)
         area["socSummary"]["nearestFacilities"]["school"] = {"name": "가상대학교", "distanceMeters": 5}
-        self.assertIsNone(api.score_area(area, query())["socCategoryScores"]["education"])
-        area["socSummary"]["sampleFacilities"] = [{"category": "school", "name": "예시고등학교", "distanceMeters": 800}]
-        self.assertEqual(api.score_area(area, query())["socCategoryScores"]["education"], 50)
+        def education():
+            return next(item["score"] for item in api.score_area(area, query())["fitItems"] if item["key"] == "education")
+        self.assertIsNone(education())
+        area["socSummary"]["sampleFacilities"] = [{"category": "school", "name": "예시고등학교", "distanceMeters": 400}]
+        self.assertEqual(education(), 50)
+
+    def test_life_conditions_use_each_homes_own_distance(self):
+        near = {"id": "n", "name": "가", "lat": 37.5, "lng": 127, "approvalYear": property_model.CURRENT_YEAR - 5,
+                "nearby": {"station": ["예시역", 200], "cafe": ["예시카페", 150], "park": ["예시공원", 400]}}
+        far = {**near, "id": "f", "name": "나", "nearby": {**near["nearby"], "station": ["먼역", 900]}}
+        blank = {**near, "id": "b", "name": "다", "nearby": {}, "approvalYear": 0}
+        chosen = query(conditions="station:must:800,cafe:prefer:300,newness:prefer:10")
+        with patch.object(api, "load_apartment_dataset", return_value=({"apartments": [blank, far, near]}, "snapshot", "")), \
+                patch.object(api, "nearest_living_area", return_value=AREA):
+            response = api.apartment_recommendations(chosen)
+        first, second, third = response["results"]
+        self.assertEqual([first["id"], second["id"], third["id"]], ["n", "b", "f"])  # 맞음, 확인 못 함, 안 맞음 순
+        self.assertEqual([item["score"] for item in first["fitItems"]], [75, 50, 50])
+        self.assertEqual(first["adjusted"]["service"], 58)
+        self.assertEqual(first["adjusted"]["safety"], 50)
+        self.assertEqual([item["status"] for item in second["fitItems"]], ["unknown"] * 3)
+        self.assertIsNone(second["adjusted"]["service"])
+        self.assertEqual((third["mustMissed"], third["fitItems"][0]["status"], third["fitItems"][0]["score"]), (1, "fail", 0))
+        self.assertEqual(response["meta"]["mustMatched"], 1)
+
+    def test_every_home_has_the_distances_the_catalog_needs(self):
+        needed = {item["key"] for item in api.life_profile.CONDITIONS if item["kind"] == "distance"}
+        for home in api.load_apartment_dataset()[0]["apartments"]:
+            self.assertEqual(set(home["nearby"]), needed, home["name"])
 
     def test_pages_do_not_filter_candidates(self):
         homes = [{"id": str(i), "name": str(i), "lat": 37.5 + 0.001*i, "lng": 127} for i in range(23)]

@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
     <link rel="stylesheet" href="./styles.css?v=finder-3">
     <link rel="stylesheet" href="./report.css?v=checks-4">
-    <link rel="stylesheet" href="./matching.css?v=1">
+    <link rel="stylesheet" href="./matching.css?v=life-1">
     <link rel="stylesheet" href="./explore.css?v=2">
   </head>
   <body>
@@ -66,6 +66,20 @@
           </header>
 
           <section class="sidebar-section controls" aria-label="아파트 조건 설정">
+            <div id="lifeProfile" class="life-profile">
+              <label for="lifeText">나의 주거 조건 <small>선택</small></label>
+              <textarea id="lifeText" rows="3" maxlength="500" aria-describedby="lifePrivacy" placeholder="예) 재택근무를 자주 해요. 월세는 관리비 포함 60만원까지고 편의점은 꼭 가까워야 해요."></textarea>
+              <p id="lifePrivacy" class="life-note">문장은 저장하지 않습니다. 이름이나 연락처는 적지 마세요.</p>
+              <div class="life-actions">
+                <button id="lifeRead" class="ghost-button" type="button">조건 정리하기</button>
+                <button id="lifeClear" class="ghost-button" type="button" hidden>모두 지우기</button>
+              </div>
+              <p id="lifeStatus" class="life-note" role="status"></p>
+              <ul id="lifeRows" class="life-rows"></ul>
+              <select id="lifeAdd" aria-label="조건 직접 추가"><option value="">조건 직접 추가</option></select>
+              <p id="lifeHelp" class="life-note" hidden>필수 조건에 맞는 집을 먼저 보여주고, 나머지는 점수로 비교합니다. 비중은 '추천 기준 조정'에서 바꿀 수 있습니다.</p>
+              <ul id="lifeNotes" class="life-note"></ul>
+            </div>
             <fieldset class="segmented budget-mode-selector" aria-label="예산 기준">
               <legend>예산 기준</legend>
               <label><input type="radio" name="budgetMode" value="monthly" checked><span>월세</span></label>
@@ -139,7 +153,7 @@
                   <input id="costWeight" type="range" min="0" max="50" value="35" step="5">
                 </label>
                 <label class="field compact">
-                  <span>생활시설</span>
+                  <span>생활 조건</span>
                   <output id="serviceWeightOutput" for="serviceWeight">20%</output>
                   <input id="serviceWeight" type="range" min="0" max="50" value="20" step="5">
                 </label>
@@ -151,9 +165,10 @@
                 <p id="matchWeightNote" class="match-weight-note" aria-live="polite"></p>
                 <details class="match-method">
                   <summary>점수 계산 방법</summary>
-                  <p>항목별 점수에 비중을 곱해 더합니다. 자료가 없는 항목은 빼고 나머지 비중을 다시 계산합니다. 자료가 있는 비중이 높은 단지를 먼저 보여주고, 비중이 같으면 점수순으로 정렬합니다.</p>
+                  <p>항목별 점수에 비중을 곱해 더합니다. 자료가 없는 항목은 빼고 나머지 비중을 다시 계산합니다. 필수 조건에 맞는 단지, 자료가 있는 비중이 높은 단지, 점수가 높은 단지 순으로 정렬합니다.</p>
+                  <p>'나의 주거 조건'을 고르면 생활 조건 점수는 고른 조건의 평균입니다. 거리나 준공 연차가 0이면 100점, 기준값이면 0점입니다. 공원을 고르면 생활 조건과 공원 접근에 모두 반영합니다.</p>
                   <p>가구 유형과 통근 수단을 바꾸면 기본 비중을 다시 설정합니다. 대중교통은 대기·환승 부담을 고려해 자동차보다 통근 비중을 5%p 높이고 주거비를 그만큼 낮춥니다.</p>
-                  <p>병원과 학교의 기본 비율은 1 대 1입니다. 병원을 선택하면 병원 비중을 3배, 자녀 교육을 선택하면 학교 비중을 2배로 계산합니다.</p>
+                  <p>고른 조건이 없으면 병원과 학교까지의 거리로 계산합니다. 기본 비율은 1 대 1입니다. 병원을 선택하면 병원 비중을 3배, 자녀 교육을 선택하면 학교 비중을 2배로 계산합니다.</p>
                   <p><a href="https://sgis.mods.go.kr/view/newhelp/house_help_30_0" target="_blank" rel="noopener noreferrer">통계지리정보서비스의 주거지 선택 방식</a>을 참고했습니다. 수치와 계산식은 핏홈의 시범 기준입니다.</p>
                 </details>
               </div>
@@ -347,7 +362,8 @@
     <script type="module" src="./three-bootstrap.js?v=sunlight-3d-8"></script>
     <script src="./district-statistics.js?v=2"></script>
     <script src="./explore.js?v=2"></script>
-    <script src="./app.js?v=finder-4"></script>
+    <script src="./life-profile.js?v=1"></script>
+    <script src="./app.js?v=life-1"></script>
     <script src="./identity-verification.js?v=checks-2"></script>
     <script src="./doc-report.js?v=checks-3"></script>
     <script src="./report.js?v=checks-4"></script>

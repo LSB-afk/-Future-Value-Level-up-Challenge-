@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 from building_ledger_adapters import ledger_for_market
@@ -96,6 +97,49 @@ def format_money_10k(value) -> str:
         rest = amount % 10000
         return f"{eok}억 {rest:,}만원" if rest else f"{eok}억원"
     return f"{amount:,}만원"
+
+
+def parse_money_10k(value) -> float | None:
+    """'3억', '8억 5천', '1.8억', '6천만 원', '30000'(만원) → 만원 단위 숫자. 모르면 None.
+
+    작은 모델은 "3억"을 만원 단위로 바꾸다 틀린다. 그래서 사용자가 말한 그대로 받아 여기서 바꾼다.
+    """
+    # 모호하거나 일부만 읽히는 입력은 None으로 돌려 사용자에게 다시 묻게 한다. 낮게 잘못 읽으면
+    # 빚 비율이 낮아져 위험이 작아 보인다 (리뷰 2026-11-08: "2억5000"→2억, "3억~4억"→7억, "-1억"→1억).
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) and value >= 0 else None
+    text = str(value).replace(",", "").replace(" ", "")
+    # "60,000,000원"처럼 단위 글자 없이 '원'으로 끝나면 원 단위다. 만원으로 읽으면 1만 배가 된다(전체 QA Astra-06).
+    won = re.fullmatch(r"(\d+(?:\.\d+)?)원", text)
+    if won:
+        return float(won.group(1)) / 10000
+    text = re.sub(r"원$", "", text)
+    if not text or re.search(r"[~\-–]", text):
+        return None
+    # 단위 없는 큰 숫자(1천만 이상)는 만원 단위로 보면 1,000억이 넘으므로 원 단위로 쓴 것으로 본다.
+    # 정수든 소수든 같은 규칙을 쓴다. "10000000"과 "10000000.0"이 1만 배 다르게 읽혔다(재점검 Astra N1).
+    if re.fullmatch(r"\d{8,}(\.\d+)?", text):
+        return float(text) / 10000
+    if re.fullmatch(r"\d+(\.\d+)?만?", text):
+        return float(text.rstrip("만"))
+    units = {"억": 10000, "천만": 1000, "백만": 100, "십만": 10, "만": 1, "천": 1000, "백": 100, "십": 10}
+    total, pos, last_unit = 0.0, 0, ""
+    for match in re.finditer(r"(\d+(?:\.\d+)?)(억|천만|백만|십만|만|천|백|십)?", text):
+        if match.start() != pos:
+            return None
+        amount, unit = float(match.group(1)), match.group(2)
+        if unit is None:
+            # "2억5000"처럼 억 뒤에 단위 없이 붙은 세 자리 이상 숫자는 만원으로 읽는다. "3억5"는 모호해서 묻는다.
+            if last_unit != "억" or len(match.group(1)) < 3:
+                return None
+            unit = "만"
+        total += amount * units[unit]
+        pos, last_unit = match.end(), unit
+    if pos != len(text):
+        return None
+    return total if pos else None
 
 
 def topic(value) -> str:

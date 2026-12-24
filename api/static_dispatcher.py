@@ -31,6 +31,8 @@ def _route(path: str, raw: dict[str, list[str]]):
             "available": False,
             "reason": "정적 데모는 서버 없음 → Claude API 키 보관 불가. 규칙 기반 엔진으로 답변",
         }
+    if path == "/api/life-conditions":
+        return api.life_conditions_response()
     if path == "/api/areas":
         return api.decorate_dataset(api.load_dataset())
     if path == "/api/geocode":
@@ -65,11 +67,13 @@ def _route_post(path: str, body: str | None):
     if path == "/api/property-feedback":
         # 정적 데모(GitHub Pages)에는 저장할 서버가 없다. 404 대신 이유를 알려 준다(재점검 Astra-20).
         raise ValueError("정적 데모는 제보 미저장. 서버 버전(로컬 실행)에서 이용 가능")
-    if path not in {"/api/jeonse-verdict", "/api/deposit-priority"}:
+    if path not in {"/api/jeonse-verdict", "/api/deposit-priority", "/api/life-profile"}:
         return None
     payload = json.loads(body or "")
     if not isinstance(payload, dict):
         raise ValueError("JSON 객체 필요")
+    if path == "/api/life-profile":
+        return api.life_profile_response(payload)
     if path == "/api/deposit-priority":
         return api.deposit_priority_response(payload)
     # 공개 데모에는 제출 서류를 검증할 서버가 없다. 사용자 토큰으로 소유자 저장소를 열지 않는다.
@@ -119,6 +123,7 @@ if __name__ == "__main__":
     destination = quote("대전광역시 서구 둔산동")
     checks = [
         "/api/health",
+        "/api/life-conditions",
         "/api/areas",
         f"/api/geocode?query={destination}",
         f"/api/location-suggestions?query={destination}&limit=5",
@@ -135,6 +140,9 @@ if __name__ == "__main__":
     assert handle("/api/property-feedback?key=apt:none")[0] == 200
     assert handle("/api/jeonse-verdict", "POST", "not json")[0] == 400
     assert handle("/api/jeonse-verdict", "POST", "[]")[0] == 400
+    assert handle("/api/life-profile", "POST", '{"text": ""}')[0] == 400
+    status, body = handle("/api/life-profile", "POST", json.dumps({"text": "편의점은 꼭 있어야 해요", "ai": True}))
+    assert status == 200 and json.loads(body)["conditions"][0]["level"] == "must", (status, body[:300])
     assert handle("/api/nope", "POST", "{}")[0] == 404
     verdict_body = json.dumps({
         "property": {"housingType": "apartment", "address": "대전 예시구"},

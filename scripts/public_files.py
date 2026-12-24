@@ -102,6 +102,16 @@ def position(element: dict) -> tuple[float, float]:
     return float(point["lat"]), float(point["lon"])
 
 
+def station_points() -> dict[str, tuple[float, float]]:
+    """대전 도시철도·철도역 이름과 좌표."""
+    points: dict[str, tuple[float, float]] = {}
+    for item in osm("osm-places.json"):
+        if item["tags"].get("railway") == "station":
+            name = item["tags"]["name"]
+            points.setdefault(name if name.endswith("역") else name + "역", position(item))
+    return points
+
+
 def rent_rows(kind: str) -> Iterator[dict]:
     """국토교통부 실거래가 공개시스템의 연간 전월세 CSV. 안내문 뒤 'NO' 행부터가 표다."""
     path = RAW_DIR / f"rent-{RENT_YEAR}-{kind}.csv"

@@ -14,7 +14,7 @@ from pathlib import Path
 from build_apartment_snapshot import OUTPUT_PATH as APARTMENTS_PATH, Locator, meters, store_rows
 from movevalue_adapters import (adapter_source_meta, build_commute_minutes, build_safety_env_metrics, build_soc_metrics,
                                 load_facilities)
-from public_files import CITY, RENT_KINDS, RENT_YEAR, osm, position, rent_rows
+from public_files import CITY, RENT_KINDS, RENT_YEAR, rent_rows, station_points
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -185,15 +185,10 @@ def rail_stations(stores: list[dict]) -> list[dict]:
     """대전 도시철도·철도역 좌표. 구·동은 가까운 상가 30곳에서 가장 많은 법정동으로 적는다."""
     points = [((float(row["위도"]), float(row["경도"])), f"{CITY} {row['시군구명']} {row['법정동명']}") for row in stores]
     stations = {}
-    for item in osm("osm-places.json"):
-        tags = item["tags"]
-        if tags.get("railway") != "station":
-            continue
-        name = tags["name"] if tags["name"].endswith("역") else tags["name"] + "역"
-        point = position(item)
+    for name, point in station_points().items():
         nearby = sorted(points, key=lambda entry: meters(entry[0], point))[:30]
         address = statistics.mode(entry[1] for entry in nearby)
-        stations.setdefault(name, {"name": name, "address": address, "lat": round(point[0], 6), "lng": round(point[1], 6)})
+        stations[name] = {"name": name, "address": address, "lat": round(point[0], 6), "lng": round(point[1], 6)}
     return sorted(stations.values(), key=lambda item: item["name"])
 
 

@@ -13,7 +13,8 @@ import math
 import mimetypes
 import re
 import sqlite3
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,13 +23,14 @@ from urllib.parse import parse_qs, unquote, urlparse
 from apartment_adapters import apartments_response, load_apartment_dataset
 from deposit_priority import region_from_address, repayment_priority
 from jeonse_verdict import evaluate as evaluate_jeonse, validate_input as validate_jeonse_input
+import life_profile
 from listing_feed import listings_for
 from property_feedback import add_feedback, list_feedback
 import precontract_routes
 from kakao_safety_adapters import kakao_safety_response, kakao_safety_status
 from kakao_soc_adapters import kakao_soc_response, kakao_soc_status
 from property_adapters import property_agent_response, property_detail_response
-from property_model import DEFAULT_DESTINATION, build_property_preview, nearest_living_area
+from property_model import CURRENT_YEAR, DEFAULT_DESTINATION, build_property_preview, building_age, nearest_living_area
 from public_cctv_adapters import public_cctv_response, public_cctv_status
 from real_estate_price_adapters import price_credential_status
 from route_adapters import build_commute_route, credential_status, resolve_location, search_locations_with_kakao
@@ -86,6 +88,7 @@ class Query:
     commute_mode: str = "car"
     prefer_medical: bool = False
     prefer_education: bool = False
+    conditions: list[dict] = field(default_factory=list)
 
 
 def deposit_priority_response(payload: dict) -> dict:
@@ -293,32 +296,49 @@ def weighted_score(scores: dict, weights: dict) -> tuple[int | None, dict]:
     return score_round(points / total), {key: 100 * weight / total for key, weight in active.items()}
 
 
-def facility_scores(area: dict, query: Query) -> dict:
+def area_nearby(area: dict) -> dict:
+    """생활권 중심에서 잰 병원·학교·공원. 단지별 거리(nearby)가 없는 생활권 추천에만 쓴다."""
     summary = area.get("socSummary") or {}
     nearest = summary.get("nearestFacilities") or {}
-    radius = number(summary.get("radiusMeters"))
     # The 'school' group also includes universities. Only count identified
     # primary and secondary schools for the child education preference.
     schools = [item for item in [nearest.get("school"), *(summary.get("sampleFacilities") or [])]
                if item and item.get("category", "school") == "school"
-               and re.search(r"(초등|중|고등)학교$", str(item.get("name", "")))
-               and number(item.get("distanceMeters"), -1) >= 0]
-    facilities = {
-        "medical": nearest.get("hospital"),
-        "education": min(schools, key=lambda item: float(item["distanceMeters"]), default=None),
-        "park": nearest.get("park"),
-    }
+               and re.search(r"(초등|중|고등)학교$", str(item.get("name", "")))]
+    places = {"medical": [nearest.get("hospital")], "education": schools, "park": [nearest.get("park")]}
+    found = {key: [(item.get("name", ""), number(item.get("distanceMeters"), -1)) for item in items if item]
+             for key, items in places.items()}
+    return {key: list(min((item for item in items if item[1] >= 0), key=lambda item: item[1]))
+            for key, items in found.items() if any(item[1] >= 0 for item in items)}
 
-    def proximity(facility: dict | None) -> int | None:
-        distance = number((facility or {}).get("distanceMeters"), -1)
-        if distance < 0 or radius <= 0:
-            return None
-        return score_round(clamp(100 * (1 - distance / radius)))
 
-    scores = {key: proximity(facility) for key, facility in facilities.items()}
+def fit_items(home: dict, conditions: list[dict]) -> list[dict]:
+    """조건마다 이 집의 값과 점수. 0이면 100점, 기준값이면 0점이고 자료가 없으면 점수를 내지 않는다."""
+    items = []
+    for item in conditions:
+        if item["kind"] == "age":
+            name, value = "", building_age(home) if home.get("approvalYear") else None
+        else:
+            name, value = (home.get("nearby") or {}).get(item["key"]) or ("", None)
+        items.append({
+            **{key: item[key] for key in ("key", "label", "kind", "level", "limit")}, "name": name, "value": value,
+            "score": None if value is None else score_round(clamp(100 * (1 - value / item["limit"]))),
+            "status": "unknown" if value is None else "pass" if value <= item["limit"] else "fail",
+        })
+    return items
+
+
+def fit_scores(home: dict, query: Query) -> dict:
+    """생활 조건을 골랐으면 그 조건들의 평균, 고르지 않았으면 병원과 초·중·고의 평균."""
+    items = fit_items(home, query.conditions or [life_profile.condition(key, "prefer") for key in ("medical", "education")])
     weights = {"medical": 3 if query.prefer_medical else 1, "education": 2 if query.prefer_education else 1}
-    service, _ = weighted_score(scores, weights)
-    return {"score": service, "scores": scores, "weights": weights, "facilities": facilities}
+    for item in items:
+        item["weight"] = 1 if query.conditions else weights[item["key"]]
+    park = next((item for item in items if item["key"] == "park"), None) \
+        or fit_items(home, [life_profile.condition("park", "prefer")])[0]
+    score, _ = weighted_score({item["key"]: item["score"] for item in items}, {item["key"]: item["weight"] for item in items})
+    must = [item["status"] for item in items if item["level"] == "must"]
+    return {"score": score, "items": items, "park": park, "missed": must.count("fail"), "unknown": must.count("unknown")}
 
 
 def haversine_km(a_lat: float, a_lng: float, b_lat: float, b_lng: float) -> float:
@@ -347,12 +367,12 @@ def matching_scores(home: dict, area: dict, query: Query, price_area: dict) -> d
     in_range = (lat is not None and lng is not None and area.get("lat") is not None
                 and area.get("lng") is not None and radius > 0
                 and haversine_km(lat, lng, area["lat"], area["lng"]) * 1000 <= radius)
-    soc = facility_scores(area if in_range else {}, query)
+    fit = fit_scores(home, query)
     adjusted = {
         "commute": max(0, 100 - minutes) if minutes is not None else None,
         "cost": cost_score_for_budget(target, query.budget),
-        "service": soc["score"],
-        "safety": soc["scores"]["park"],
+        "service": fit["score"],
+        "safety": fit["park"]["score"],
     }
     total, effective = weighted_score(adjusted, query.weights)
     mode = "자동차" if query.commute_mode == "car" else "대중교통"
@@ -365,8 +385,8 @@ def matching_scores(home: dict, area: dict, query: Query, price_area: dict) -> d
         "matchCoverage": 100 * covered / sum(query.weights.values()),
         "matchPriceArea": price_area.get("name") if target else None,
         "matchFacilityArea": area.get("name") if in_range else None,
-        "serviceScore": soc["score"], "socCategoryScores": soc["scores"],
-        "socPersonaWeights": soc["weights"], "matchFacilities": soc["facilities"],
+        "serviceScore": fit["score"], "fitItems": fit["items"], "parkItem": fit["park"],
+        "mustMissed": fit["missed"], "mustUnknown": fit["unknown"],
         "reasonText": f"{commute} · {price}",
     }
 
@@ -461,6 +481,7 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
         commute_mode=commute_mode,
         prefer_medical=preference("preferMedical", persona in {"family", "senior"}),
         prefer_education=preference("preferEducation", persona == "family"),
+        conditions=life_profile.parse_conditions(raw.get("conditions", [""])[0]),
     )
 
 
@@ -868,10 +889,50 @@ def known_locations() -> dict[str, dict]:
     return locations
 
 
+def life_places() -> dict[str, dict]:
+    """문장에서 알아볼 통근 목적지 이름. 역, 대표 목적지, 한 구에만 있는 법정동."""
+    dataset = load_dataset()
+    places: dict[str, dict] = {}
+    dongs: dict[str, list[str]] = {}
+    known = known_locations()
+    for key in known:
+        parts = key.split()
+        if len(parts) == 3 and parts[0] == CITY and parts[2].endswith("동"):
+            dongs.setdefault(parts[2], []).append(key)
+    for name, keys in dongs.items():
+        if len(keys) == 1:
+            places[name] = {**known[keys[0]], "source": "local_apartment_dong"}
+    for item in DESTINATIONS.values():
+        for name in item["label"].split("·"):
+            places[name] = {**item, "source": "preset"}
+    places["테크노밸리"], places["충남대학교"] = places["대덕테크노밸리"], places["충남대"]
+    for item in dataset["stations"]:
+        places[item["name"]] = {"label": f"{item['name']} 인근", "address": item["address"], "lat": item["lat"],
+                                "lng": item["lng"], "source": "local_station"}
+    return places
+
+
+def life_conditions_response() -> dict:
+    return {"ok": True, "conditions": life_profile.catalog(), "currentYear": CURRENT_YEAR, "maxText": life_profile.MAX_TEXT}
+
+
+def life_profile_response(payload: dict, engine=None) -> dict:
+    """POST /api/life-profile: 문장 → 조건 후보. 문장은 저장하지 않는다. AI가 실패하면 규칙 결과만 돌려준다."""
+    text = life_profile.clean_text(payload.get("text"))
+    result, used = life_profile.extract(text, life_places()), "rules"
+    if engine:
+        try:
+            answer = engine.extract_json(life_profile.ai_prompt(), text, life_profile.AI_SCHEMA)
+            result, used = life_profile.add_ai_items(result, text, answer), "ai"
+        except Exception as exc:  # noqa: BLE001 - AI는 보조라서 어떤 오류든 규칙 결과로 답한다.
+            print(f"life-profile AI 정리 실패: {type(exc).__name__}", file=sys.stderr)
+    return {"ok": True, "engine": used, **result}
+
+
 def score_area(area: dict, query: Query) -> dict:
     return {
         **area,
-        **matching_scores(area, area, query, area),
+        **matching_scores({**area, "nearby": area_nearby(area)}, area, query, area),
         "destination": query.destination,
         "destinationLabel": query.destination_location.get("label") or DESTINATIONS[query.destination]["label"],
         "destinationAddress": query.destination_location.get("address") or DESTINATIONS[query.destination]["address"],
@@ -881,7 +942,7 @@ def score_area(area: dict, query: Query) -> dict:
 
 
 def matching_order(item: dict) -> tuple:
-    return (-item["matchCoverage"], -(item["total"] or 0),
+    return (item["mustMissed"], item["mustUnknown"], -item["matchCoverage"], -(item["total"] or 0),
             item.get("matchBudget10k") if item["effectiveWeights"]["cost"] else math.inf,
             item.get("name", ""), item["id"])
 
@@ -890,8 +951,9 @@ def matching_meta(query: Query, count: int) -> dict:
     return {
         "weights": query.weights, "commuteMode": query.commute_mode,
         "preferMedical": query.prefer_medical, "preferEducation": query.prefer_education,
-        "note": ("자료가 있는 비중이 높은 순으로 정렬하고 동률이면 점수순으로 표시합니다. "
-                 "거리로 추정한 통근 시간과 생활권 전월세 중앙값, 병원·초중고·공원 접근성을 사용합니다. "
+        "conditions": [{key: item[key] for key in ("key", "level", "limit")} for item in query.conditions],
+        "note": ("필수 조건에 맞는 집, 자료가 있는 비중이 높은 집 순으로 정렬하고 동률이면 점수순으로 표시합니다. "
+                 "거리로 추정한 통근 시간과 생활권 전월세 중앙값, 고른 생활 조건(없으면 병원·초중고)과 공원까지의 직선거리를 사용합니다. "
                  "safety 항목은 공원 접근성이며 범죄나 계약 위험은 점수에 포함하지 않습니다."),
         "offset": query.offset, "returned": max(0, min(query.limit, count - query.offset)),
         "totalCandidates": count,
@@ -983,6 +1045,7 @@ def apartment_recommendations(query: Query) -> dict:
             **area_dataset.get("meta", {}),
             "matchingUnit": "apartment",
             "fullyCovered": sum(item["matchCoverage"] == 100 for item in scored),
+            "mustMatched": sum(not item["mustMissed"] and not item["mustUnknown"] for item in scored),
             "destination": query.destination,
             "destinationLabel": query.destination_location.get("label") or DESTINATIONS[query.destination]["label"],
             "destinationAddress": query.destination_location.get("address") or DESTINATIONS[query.destination]["address"],
@@ -1128,12 +1191,15 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path.startswith(precontract_routes.PREFIXES):
             precontract_routes.handle_post(self, parsed.path)
             return
-        if parsed.path in {"/api/jeonse-verdict", "/api/property-feedback", "/api/deposit-priority"}:
+        if parsed.path in {"/api/jeonse-verdict", "/api/property-feedback", "/api/deposit-priority", "/api/life-profile"}:
             try:
                 if parsed.path == "/api/jeonse-verdict" and not precontract_routes.accepts_json(self):
                     return
                 payload = self.read_json_body()
-                if parsed.path == "/api/deposit-priority":
+                if parsed.path == "/api/life-profile":
+                    engine = select_agent_engine()[0] if payload.get("ai") is True else None
+                    self.send_json(HTTPStatus.OK, life_profile_response(payload, engine))
+                elif parsed.path == "/api/deposit-priority":
                     self.send_json(HTTPStatus.OK, deposit_priority_response(payload))
                 elif parsed.path == "/api/jeonse-verdict":
                     owner_token = payload.pop("documentOwnerToken", None)
@@ -1264,6 +1330,9 @@ class Handler(BaseHTTPRequestHandler):
                         "integrations": integration_status(),
                     },
                 )
+                return
+            if path == "/api/life-conditions":
+                self.send_json(HTTPStatus.OK, life_conditions_response())
                 return
             if path == "/api/agent-status":
                 try:
