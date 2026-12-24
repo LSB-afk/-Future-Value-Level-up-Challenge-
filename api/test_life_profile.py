@@ -29,7 +29,8 @@ class LifeProfileTest(unittest.TestCase):
     def test_refused_conditions_are_not_added(self):
         for text, keys in (("편의점, 카페, 약국은 필요 없어요.", {"convenience", "cafe", "pharmacy"}),
                            ("소음은 상관없고 주차는 필요 없습니다.", {"noise", "parking"}),
-                           ("반려동물은 없어요. 고양이 안 키워요.", {"pet"}), ("병원은 멀어도 돼요", {"medical"})):
+                           ("반려동물은 없어요. 고양이 안 키워요.", {"pet"}), ("병원은 멀어도 돼요", {"medical"}), ("신축은 바라지도 않아요", {"newness"}),
+                           ("역세권, 소음, 주차 다 상관없어요", {"station", "noise", "parking"})):
             result, found = read(text)
             self.assertEqual((found, {item["key"] for item in result["skipped"]}), ({}, keys), text)
 
@@ -57,6 +58,78 @@ class LifeProfileTest(unittest.TestCase):
             result, found = read(text)
             self.assertNotIn(key, found, text)
             self.assertTrue(result["unread"] or result["skipped"], text)
+
+    def test_a_complaint_with_words_in_between_is_still_a_complaint(self):
+        for text, key in (("역 근처는 너무 시끄러워서 싫어요", "station"), ("역 근처는 좀 시끄러워서 별로예요", "station"), ("역세권은 너무 시끄러워서 별로예요", "station"),
+                          ("역 근처는 너무 시끄러워요", "station"), ("역이 가까우면 시끄러워서 싫어요", "station"), ("역 근처는 밤에 소음이 심해서 싫어요", "station"),
+                          ("카페 근처는 밤에 시끄러워서 싫어요", "cafe"), ("카페 많은 동네는 시끄러워서 싫어요", "cafe"), ("공원 옆은 밤에 시끄러워서 싫어요", "park"),
+                          ("학교 근처는 너무 시끄러워서 피하고 싶어요", "education"), ("역 근처는 주차 자리가 없어서 싫어요", "station"),
+                          ("역 근처는 조용하지 않아서 싫어요", "station"), ("역 근처는 낡은 집이 많아서 싫어요", "station")):
+            result, found = read(text)
+            self.assertNotIn(key, found, text)
+            self.assertEqual(result["unread"], [text], text)
+        for text, keys in (("역세권이지만 조용한 곳", {"station", "noise"}), ("역 근처는 좋은데 너무 시끄러운 건 싫어요", {"station", "noise"}),
+                           ("역세권 시끄럽지 않은 집", {"station", "noise"}), ("역세권, 시끄러운 곳은 싫어요", {"station", "noise"}),
+                           ("역세권, 오래된 집은 싫어요", {"station", "newness"}), ("편의점 없는 동네는 밤길이 무서워서 싫어요", {"convenience", "nightReturn"}),
+                           ("조용하지 않은 집은 싫어요", {"noise"}), ("재택이라 카페 근처는 시끄러워서 싫어요", {"workspace", "noise"})):
+            self.assertEqual(set(read(text)[1]), keys, text)
+
+    def test_a_second_wish_after_not_needed_is_kept_or_shown(self):
+        for text, expected in (("신축이 아니어도 괜찮은데 20년 넘은 구축은 싫어요", {"newness": ("prefer", 20)}),
+                               ("역세권 아니어도 되는데 지하철역까지 도보 15분 안이면 돼요", {"station": ("prefer", 900)})):
+            self.assertEqual(read(text)[1], expected, text)
+        for text, rest in (("신축은 아니어도 되는데 너무 낡은 건 싫어요", "너무 낡은 건 싫어요"), ("역세권은 아니어도 되는데 지하철역이 너무 멀면 싫어요", "지하철역이 너무 멀면 싫어요")):
+            result, found = read(text)
+            self.assertTrue(found or rest in result["unread"], text)
+
+    def test_disliking_is_not_the_same_as_not_minding(self):
+        for text, key in (("시끄러운 동네는 좋아하지 않아요", "noise"), ("오래된 집은 좋지 않아요", "newness"), ("어두운 집은 좋아하지 않아요", "light"),
+                          ("계단은 좋지 않아요", "elevator"), ("오래된 집은 좋아하지는 않아요", "newness")):
+            self.assertEqual(set(read(text)[1]), {key}, text)
+        for text in ("시끄러운 동네도 괜찮아요", "오래된 집은 괜찮아요", "계단도 좋아요"):
+            self.assertEqual(read(text)[1], {}, text)
+
+    def test_giving_up_and_crossing_out(self):
+        for text, key in (("신축은 포기해도 돼요", "newness"), ("주차는 포기할 수 있어요", "parking"), ("카페 X 편의점 O", "cafe"),
+                          ("헬스장은 됐고 공원만 있으면 돼요", "gym"), ("꼭 필요하지 않은 건 카페예요", "cafe"), ("고양이 알레르기가 있어요", "pet")):
+            result, found = read(text)
+            self.assertNotIn(key, found, text)
+            self.assertIn(key, result["blocked"], text)
+        self.assertEqual(read("신축은 포기 못 해요")[1], {"newness": ("must", 10)})
+        self.assertEqual(read("주차는 포기할 수 없어요")[1], {"parking": ("must", None)})
+
+    def test_current_rent_is_not_the_budget(self):
+        for text in ("월세 60 내고 있는데 50 이하로 옮기고 싶어요", "월세 45에 살고 있는데 더 싼 곳으로 가고 싶어요", "월세 60씩 내고 있어요", "월세가 60이었어요", "지금 월세 70이에요",
+                     "전세 1억 후반대 찾아요", "전세 2억 중반", "월세 50만원 초반", "반전세 1억에 20"):
+            result, _ = read(text)
+            self.assertIsNone(result["budget"], text)
+            self.assertTrue(result["unread"], text)
+        for text, expected in (("지금 전세 2억 정도 찾고 있어요", 20000), ("현재 예산은 월세 60까지예요", 60), ("월세 50에 살고 싶어요", 50), ("월세 50만 내고 싶어요", 50),
+                               ("월세 60에 살 집 찾아요", 60), ("현재 월세 70에서 50 이하로 줄이고 싶어요", 50)):
+            self.assertEqual((read(text)[0]["budget"] or {}).get("value10k"), expected, text)
+        for text in ("관리비 불포함 월세 60", "월세 60 관리비 미포함"):
+            self.assertFalse(read(text)[0]["budget"]["includesMaintenance"], text)
+
+    def test_home_is_not_the_workplace(self):
+        for text, place in (("관저동에서 둔산동으로 출근해요", "둔산동"), ("노은역에서 시청역으로 출근해요", "시청"), ("관저동에서 지하철 타고 둔산동으로 출근해요", "둔산동"),
+                            ("관저동에 집을 얻어서 둔산동으로 출근할 예정이에요", "둔산동"), ("관저동 집에서 둔산동까지 출근해요", "둔산동"), ("집은 봉명동이고 회사는 갈마동이에요", "갈마동"),
+                            ("둔산동에서 일해요", "둔산동")):
+            result, _ = read(text)
+            self.assertIn(place, result["destination"]["label"], text)
+            self.assertEqual(result["outside"], [], text)
+
+    def test_distances_to_other_places_are_not_borrowed(self):
+        for text in ("회사는 걸어서 10분 편의점은 집 앞", "편의점 가까운 곳 회사까지 도보 10분"):
+            self.assertEqual(read(text)[1], {"convenience": ("prefer", 300)}, text)
+        self.assertEqual((read("마트는 차로 10분 정도면 괜찮아요")[1], read("마트는 차로 10분 정도면 괜찮아요")[0]["unread"]), ({}, ["마트는 차로 10분 정도면 괜찮아요"]))
+        self.assertEqual(read("필수: 역세권, 편의점 / 선호: 카페")[1], {"station": ("must", 800), "convenience": ("must", 300), "cafe": ("prefer", 300)})
+        self.assertEqual(read("역에서 너무 멀면 안 되고 월세는 50 이하")[1], {"station": ("must", 800)})
+        self.assertEqual(read("마트가 도보로 15분 넘게 걸리면 불편해요")[1], {"mart": ("must", 900)})
+        for text, key in (("역만 가까우면 돼요", "station"), ("편의점은 멀지만 않으면 돼요", "convenience"), ("원룸 말고 투룸", "layout"), ("관리비 적은 집", "maintenance")):
+            result, found = read(text)
+            self.assertEqual((set(found), result["skipped"], result["unread"]), ({key}, [], []), text)
+        self.assertIn("반지하", read("편의점 가깝고 반지하는 안 돼요")[0]["outside"])
+        self.assertIn("1층은 안 돼요", read("편의점 가깝고 1층은 안 돼요")[0]["unread"])
 
     def test_a_wish_and_a_refusal_in_one_text(self):
         for text in ("마트 가기 힘든 곳은 싫어요. 마트가 가까웠으면 좋겠어요", "마트 앞은 싫지만 마트가 가까웠으면 좋겠어요"):
