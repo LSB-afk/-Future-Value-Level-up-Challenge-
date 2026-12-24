@@ -9,7 +9,6 @@ movevalue_api.fit_items가 정해진 식으로 계산한다. AI(agent_llm·agent
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
 
 from property_model import CURRENT_YEAR, parse_money_10k
 
@@ -71,7 +70,7 @@ _WORDS = {key: re.compile(item["words"], re.I) for key, item in BY_KEY.items()}
 _AVOID = {key: re.compile(item["avoid"]) for key, item in BY_KEY.items() if item.get("avoid")}
 _ABSENT = {key: re.compile(item["absent"]) for key, item in BY_KEY.items() if item.get("absent")}
 # 뜻이 바뀌는 곳. 숫자 안의 쉼표와 마침표(300,000원, 1.5억)에서는 나누지 않는다.
-_BREAK = re.compile(r"[!?\n;·]+|(?<!\d)[.,]+|[.,]+(?!\d)|(?<=[고며])(?<!말고)\s+(?!싶|있[는어었으고습])|(?<=지만)\s+(?!않)|(?<=면서)\s+|(?<=니다)\s+"
+_BREAK = re.compile(r"[!?\n;·]+|(?<!\d)[.,]+|[.,]+(?!\d)|(?<=[고며])(?<!말고)(?<!타고)\s+(?!싶|있[는어었으고습])|(?<=지만)\s+(?!않)|(?<=면서)\s+|(?<=니다)\s+"
                     r"|(?<=[가-힣]데)(?<!가운데)\s+|(?<=[가-힣]요)(?<!필요)(?<!중요)(?<!주요)(?<!수요)\s+"
                     r"|/\s*(?=[^/:,]{1,12}:)")
 _JOINER = re.compile(r"[\s,+/&·]*(?:이?랑|하고|과|와|도|이나|나|및|그리고|또는)?[\s,+/&·]*")
@@ -91,13 +90,13 @@ _NO = r"(?<!필요)(?<!필요\s)(?<!상관)(?<!상관\s)(?<!관심)(?<!관심\s)
 _LACK = {"distance": re.compile(_NO), "age": re.compile(_NO + r"|넘[는은]|이상|이전|오래"),
          "ask": re.compile(_NO + r"|금지|(?<!필요하)(?<!중요하)지\s*않(?!았?으면)|(?<![불동편치])안\s*(?:들|드|되|돼|좋은)|(?:비싼|높은|넘는|허술한|좁은|나쁜|심한|적은)|(?:비싸|높으|허술하|좁으|나쁘|심하|적으|불편하|부족하)면")}
 # '주차 걱정 안 해도 되는 단지', '소음 신경 안 쓰이는 집', '관리비 부담 없는 집'은 그 조건을 바라는 말이다.
-_FREE_OF = re.compile(r"(?:걱정|신경|스트레스|부담|불편)\S{0,3}\s*(?:없이|(?:안|않|없|덜)\S{0,4}\s*(?:\S{1,5}\s+){0,2}\S{0,2}(?:집|곳|데|단지|아파트|동네|으면))")
+_FREE_OF = re.compile(r"(?:걱정|신경|스트레스|부담|불편)\S{0,3}\s*(?:없이|(?:안|않|없|덜)\S{0,4}\s*(?:\S{1,5}\s+){0,2}(?:\S{0,2}(?:집|곳|단지|아파트|동네|으면)|(?<=\s)데)|안\s*(?:하|받)고\s*싶)")
 _BAD = re.compile(r"싫|별로|곤란|(?<![불동편치])안\s*(?:돼|되|됩|된|봐|보|가|살)|못\s*(?:살|견|참)|힘들|불편|피하|피했|제외|빼|말고|걱정|부담|스트레스|최악|불안|사양")
 _REFUSE = re.compile(r"(?:필요|상관|관심)\s*(?:은|는|이|가|도)?\s*없(?!이)|필요\s*(?:하지|치)\s*않|중요하지\s*않|(?<![불동편치])안\s*(?:필요|중요)"
                      r"|(?:없어|않아|멀어|아니어|아니여|아니라|아니더라|이상\s*걸려)도|(?<![불동편치])안\s*가(?!까)|(?<![불동편치])안\s*(?:다|해|하|타|써|쓰|봐|마|좋아[해하])|빼고|빼\s*주|제외|말고"
                      r"|^\s*(?:을|를|은|는|에)?\s*\S{0,3}지\s*(?:[는도]\s*)?않(?:아요|습|는|고)|포기|^\s*(?:은|는)?\s*됐(?!으면)|^\s*:?\s*[xX×](?![a-zA-Z])")
 _DOES_NOT_MIND = re.compile(r"상관\s*(?:은|이)?\s*없(?!이)|[도은는]\s*(?:괜찮|돼|됩|좋)(?!\S{0,3}지\s*(?:는\s*)?않|을\s*리)|[도은는]\s*나쁘지\s*않|신경\s*(?:안|쓰지)|무관|(?<![불동편치])안\s*(?:중요|예민)|예민하지\s*않|둔감")
-_AGAINST = re.compile(r"싫|별로|피하|피했|떨어[진져]|사양|최악")
+_AGAINST = re.compile(r"싫|별로|피하|피했|떨어(?:[진져]|졌으면|지면\s*좋)|사양|최악")
 _CON = re.compile(r"비싸|비싼|시끄|복잡|위험|불안|부담|걱정|힘들|불편|나쁘|스트레스")  # 원하는지 싫은지 알 수 없는 불평
 _WISH = re.compile(r"가까[워웠우운]|있었?으면|좋겠|필요|원해|원합")
 _LIKES = re.compile(r"좋|선호|원해|원합|원하|찾")
@@ -105,8 +104,9 @@ _DISLIKES = re.compile(r"없|않|안\s|적은|적었|덜|피하|피했|싫|말�
 _REST = re.compile(r"다른\s*(?:건|거|것|데|곳|조건|시설)|나머지|그\s*외")
 _PLACE_ONLY = re.compile(r"\s*(?:바로\s*)?(?:근처|옆|앞|주변|인근|쪽)?(?:은|는|이|가|도|에|에서|에는)?\s*(?:(?:너무|좀|조금|많이|꽤|항상|늘|밤에|밤에는|밤마다|낮에|주말에|주말마다)\s*)*")
 _BECAUSE = re.compile(r"서\s+(?=\S*(?:싫|별로|피하|피했|사양|최악))")  # '너무 시끄러워서 싫어요'
-_BY_CAR = re.compile(r"(?:차|버스|지하철|택시)(?:로|\s*타고)\s*\d+\s*분")
-_TO_ELSEWHERE = re.compile(r"(?:\S+까지|(?:회사|직장|일터)\S{0,2})\s*(?:는\s*)?\D{0,8}\d[\d.]*\s*(?:분|km|킬로|m|미터)\s*(?:이내|안|거리)?(?:에|의)?")
+_BY_CAR = re.compile(r"(?:차|버스|지하철|택시|자전거)(?:로|\s*타고)\s*\d+\s*분")
+_VEHICLE_FIRST = re.compile(r"(?:차|버스|택시|자전거)(?:로|\s*타[고면서])\s*$")
+_TO_ELSEWHERE = re.compile(r"(?:\S+까지|(?:회사|직장|일터|출퇴근|출근|퇴근|통근|통학)\S{0,2})\s*(?:는\s*)?\D{0,8}\d[\d.]*\s*(?:분|km|킬로|m|미터)\s*(?:이내|안|거리)?(?:에|의)?")
 # 자료나 계산식이 없는 것. 읽은 척하지 않고 화면에 이름을 적는다.
 _OUTSIDE = re.compile(r"도서관|어린이집|유치원|(?:버스\s*)?정[류거]장|은행(?!동)|우체국|미용실|영화관|백화점|(?<![가-힣])시장|수영장|맛집|식당|빨래방"
                       r"|소아과|치과|내과|이비인후과|정형외과|산부인과|피부과|안과|한의원|보건소|보증금|반지하|옥탑")
@@ -212,17 +212,19 @@ def _judge(mention: dict) -> str:
         return "against"
     if lack or kind != "ask" and _CON.search(after) and not _WISH.search(after):
         return "unclear"
-    if kind == "distance" and any(_BY_CAR.search(_TO_ELSEWHERE.sub("", words)) for words in (mention["before"], after)):
-        return "unclear"
+    if kind == "distance" and (any(_BY_CAR.search(_TO_ELSEWHERE.sub("", words)) for words in (mention["before"], after))
+                               or _VEHICLE_FIRST.search(mention["before"]) and re.search(r"\d\s*분", after)):
+        return "unclear"  # '차로 마트까지 10분'
     if kind == "distance" and re.match(r"에서\s*(?:일하|일해|근무)", after):
         return "unclear"  # '병원에서 일해요'는 직장 이야기다
-    if re.search(r"지금|현재", mention["before"]) and re.match(r"\S{0,2}\s*(?:근처\S?\s*)?(?:사는|살고\s*있|살아)", after):
-        return "unclear"  # '지금 신축 사는데'
+    if re.search(r"지금|현재", mention["before"]) and re.search(r"^\S{0,2}\s*(?:근처\S?\s*)?(?:사는|살고\s*있|살아)|\d\s*분\s*(?:걸|인데|이에요|이라)", after):
+        return "unclear"  # '지금 신축 사는데', '지금 집은 역까지 20분 걸려요'
     return "want"
 
 
-_MINUTES_BEFORE = re.compile(r"(?<!\d)(\d{1,2})\s*분\s*(?:거리|이내|안|내)\S{0,2}\s*$")
-_MINUTES_AFTER = re.compile(r"^\s*(?:까지|에서)\S?\s*(\d{1,2})\s*분(?!\s*(?:씩|동안|산책|운동|걷|뛰))|^\s*[은는이가]?\s*(\d{1,2})\s*분\s*(?:거리|이내|안|내|이면)")
+# '출퇴근 40분 이내 역세권', '공원에서 30분 산책'의 분은 그곳까지 걷는 시간이 아니라서, 바로 붙은 말만 읽는다. '5~10분'은 긴 쪽.
+_MINUTES_BEFORE = re.compile(r"^\s*(?:집에서\s*)?(?:\d{1,2}\s*[~\-]\s*)?(\d{1,2})\s*분\s*(?:거리|이내|안|내)\S{0,2}\s*$")
+_MINUTES_AFTER = re.compile(r"^\s*(?:까지\S?\s*(?:\d{1,2}\s*[~\-]\s*)?(\d{1,2})\s*분|(?:에서|[은는이가])?\s*(?:\d{1,2}\s*[~\-]\s*)?(\d{1,2})\s*분\s*(?:거리|이내|안|내|이면)|에서\s*(\d{1,2})\s*분\s*$)")
 
 
 def _limit(kind: str, words: str, before: bool = False) -> int | None:
@@ -301,17 +303,31 @@ def _commute(text: str, spans: list[tuple[int, int]]) -> dict | None:
 
 
 _FROM = re.compile(r"\s*(?:쪽)?에서(?!\s*(?:일|근무))")
+_DISTRICT = re.compile(r"(?<![가-힣])(?:동구|중구|서구|유성구|대덕구)(?!\s*[가-힣]+동)(?![가-힣]*청)")
 
 
-def _find_place(name: str, text: str) -> Iterator[re.Match]:
-    return re.finditer(rf"(?<![가-힣]){re.escape(name)}(?=$|\s|[,.]|으로|로|에|쪽|까지|이|가|은|는|예|라|고|인데|근처|역|인근)", text)
+def _place_hits(text: str, places: dict[str, dict]) -> list[tuple[int, int, str]]:
+    """아는 지명의 자리. 겹치면 긴 이름만 남긴다('시청역' 안의 '시청')."""
+    hits: list[tuple[int, int, str]] = []
+    for name in sorted(places, key=len, reverse=True):
+        for match in re.finditer(rf"(?<![가-힣]){re.escape(name)}(?=$|\s|[,.]|으로|로|에|쪽|까지|이|가|은|는|예|라|고|인데|근처|역|인근)", text):
+            if not any(a < match.end() and match.start() < b for a, b, _ in hits):
+                hits.append((*match.span(), name))
+    return sorted(hits)
 
 
 def _areas(text: str, places: dict[str, dict], used: list[dict]) -> list[str]:
-    """목적지로 쓰지 않은 동 이름. '둔산동 월세 60 이하'의 둔산동은 아직 추천에 쓰지 못한다."""
-    known = {item["address"] for item in used}
-    return [f"지역({name})" for name, place in places.items() if name.endswith("동") and place["address"] not in known
-            and any(not _FROM.match(text[match.end():]) and not re.match(r"\s*말고", text[match.end():]) for match in _find_place(name, text))]
+    """목적지로 쓰지 않은 지역 이름. '둔산동 월세 60 이하'의 둔산동은 아직 추천에 쓰지 못한다."""
+    known, found = {item["address"] for item in used}, []
+    for start, end in _sentences(text):
+        sentence = text[start:end]
+        hits = _place_hits(sentence, places)
+        for index, (_, stop, name) in enumerate(hits):
+            leaving = hits[index + 1:] and _FROM.match(sentence[stop:])
+            if places[name]["address"] not in known and not leaving and not re.match(r"\s*말고", sentence[stop:]):
+                found.append(name)
+        found += _DISTRICT.findall(sentence)
+    return [f"지역({name})" for name in found]
 
 
 def _destination(text: str, spans: list[tuple[int, int]], places: dict[str, dict]) -> list[dict]:
@@ -323,14 +339,12 @@ def _destination(text: str, spans: list[tuple[int, int]], places: dict[str, dict
         if not re.search(r"출근|퇴근|통근|통학|직장|회사|근무|다니|다녀|일해|일하|이직|발령", clause) \
                 or re.search(r"예전|옛날|전에는|했었|했는데|했지만|다녔|그만", clause):
             continue
-        hits: list[tuple[int, int, str]] = []
-        for name in sorted(places, key=len, reverse=True):
-            for match in _find_place(name, clause):
-                lives = re.match(r"\s*(?:쪽|근처|인근|주변)?(?:에서?|으?로|이|가|은|는|도)?\s*(?:살|사는|거주|좋|원하|원해|괜찮|마음|집|방|이사|자취|아파트|빌라|원룸|투룸|오피스텔|월세|전세|알아보|알아봐|찾|구하|말고)", clause[match.end():]) \
-                    or re.search(r"(?<![가-힣])(?:집|자취방)[은이도]?\s*$", clause[:match.start()])
-                if not lives and not any(a < match.end() and match.start() < b for a, b, _ in hits):
-                    hits.append((*match.span(), name))
-        hits.sort()
+        hits = []
+        for start, end, name in _place_hits(clause, places):
+            lives = re.match(r"\s*(?:쪽|근처|인근|주변)?(?:에서?|으?로|이|가|은|는|도)?\s*(?:살|사는|거주|좋|원하|원해|괜찮|마음|집|방(?![면향])|이사|자취|아파트|빌라|원룸|투룸|오피스텔|월세|전세|알아보|알아봐|찾|구하|말고)", clause[end:]) \
+                or re.search(r"(?<![가-힣])(?:집|자취방)[은이도]?\s*$", clause[:start])
+            if not lives or re.search(r"(?:직장|회사|일터|근무지|출근지)[은는이가]?[\s:]*$", clause[:start]):
+                hits.append((start, end, name))
         for index, (_, end, name) in enumerate(hits):
             # '관저동에서 둔산동으로 출근'의 앞쪽은 떠나는 곳이다.
             if hits[index + 1:] and _FROM.match(clause[end:]):
@@ -414,7 +428,7 @@ def _unread(text: str, spans: list[tuple[int, int]], read: list[str], unsure: li
             lines.append(sentence)
         else:
             lines += [part for part in parts if part in unsure
-                      or re.search(r"\d|\S.*\S.*\S", _WHO.sub("", part)) and not re.search(r"상관\s*\S?\s*없", part) and not any(_tight(part) in _tight(quote) or _tight(quote) in _tight(part) for quote in read)]
+                      or re.search(r"\d|\S.*\S.*\S", _WHO.sub("", part)) and not re.match(r"(?!.*아니면)\D*상관\s*\S?\s*없", part) and not any(_tight(part) in _tight(quote) or _tight(quote) in _tight(part) for quote in read)]
     return lines
 
 

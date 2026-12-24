@@ -119,14 +119,18 @@ class LifeProfileTest(unittest.TestCase):
             self.assertIn(place, result["destination"]["label"], text)
             self.assertNotIn("두 번째 목적지", "".join(result["outside"]), text)
         for text, place in (("관저동에서 둔산동 다녀요", "둔산동"), ("관저동에서 둔산동에 있는 회사로 출근해요", "둔산동"), ("둔산동 말고 봉명동으로 출근해요", "봉명동"),
-                            ("둔산동으로 이직해서 집 알아봐요", "둔산동")):
+                            ("둔산동으로 이직해서 집 알아봐요", "둔산동"), ("직장 둔산동 월세 60 이하", "둔산동"), ("회사는 둔산동 전세는 2억", "둔산동"), ("둔산동 방면으로 출퇴근해요", "둔산동")):
             self.assertIn(place, read(text)[0]["destination"]["label"], text)
         for text in ("대전으로 이직해서 둔산동 아파트 알아보는 중이에요", "이직하게 돼서 관저동 월세 알아봐요", "회사 옮겨서 둔산동 쪽으로 찾고 있어요"):
             self.assertIsNone(read(text)[0]["destination"], text)
 
     def test_every_leftover_part_is_shown(self):
-        for text, area in (("둔산동 월세 60 이하 찾아요", "지역(둔산동)"), ("회사는 둔산동인데 노은동 쪽에 살고 싶어요", "지역(노은동)")):
-            self.assertIn(area, read(text)[0]["outside"], text)
+        for text, area in (("둔산동 월세 60 이하 찾아요", "지역(둔산동)"), ("회사는 둔산동인데 노은동 쪽에 살고 싶어요", "지역(노은동)"),
+                           ("둔산동에서 전세 2억 이하 찾아요", "지역(둔산동)"), ("둔산동에서 가까운 동네로 월세 60 이하 찾아요", "지역(둔산동)"), ("유성구에 전세 2억 이하 신축 있을까요", "지역(유성구)"),
+                           ("서구 월세 60 이하 역세권", "지역(서구)"), ("유성온천역 근처 월세 60 이하", "지역(유성온천역)"), ("서구 둔산동 월세 60 이하", "지역(둔산동)")):
+            self.assertEqual(read(text)[0]["outside"], [area], text)
+        self.assertEqual(read("시청역으로 출근해요")[0]["outside"], [])
+        self.assertIn("1층만 아니면 상관없어요", read("월세 50 이하고 1층만 아니면 상관없어요")[0]["unread"])
         self.assertEqual(read("관저동에서 둔산동으로 출근해요")[0]["outside"], [])
         for text, rest in (("편의점 가깝고 엘리베이터 있고 베란다 있는 집", "베란다 있는 집"), ("술집 많은 곳은 피하고 싶고 편의점은 가까웠으면 해요", "술집 많은 곳은 피하고 싶고"),
                            ("언덕 없고 편의점 가까운 집", "언덕 없고"), ("풀옵션이고 역세권이면 좋겠어요", "풀옵션이고"), ("편의점은 가깝고 도로변은 피해주세요", "도로변은 피해주세요")):
@@ -138,13 +142,25 @@ class LifeProfileTest(unittest.TestCase):
                           ("층간소음 스트레스 없는 곳", "noise"), ("주차가 불편하지 않았으면 좋겠어요", "parking"), ("관리비가 많이 나오지 않았으면 좋겠어요", "maintenance")):
             result, found = read(text)
             self.assertEqual((set(found), result["skipped"]), ({key}, []), text)
-        for text in ("소음은 신경 안 써요", "주차는 신경 쓰지 않아요"):
-            self.assertEqual(read(text)[1], {}, text)
+        for text, key in (("주차 걱정 없는 데가 좋아요", "parking"), ("주차 걱정은 안 하고 싶어요", "parking")):
+            self.assertEqual(set(read(text)[1]), {key}, text)
+        for text, key in (("소음은 신경 안 써요", "noise"), ("주차는 신경 쓰지 않아요", "parking"), ("주차는 신경 안 쓰는데 엘리베이터는 있어야 해요", "parking"),
+                          ("소음은 신경 안 쓰는데 채광은 중요해요", "noise"), ("층간소음은 신경 안 쓰는 편인데 채광 좋은 집이면 좋겠어요", "noise"),
+                          ("차가 없어서 주차 걱정은 없는데 역은 가까웠으면 해요", "parking")):
+            result, found = read(text)
+            self.assertNotIn(key, found, text)
+            self.assertTrue(result["skipped"] or result["unread"], text)
 
     def test_minutes_without_a_vehicle_are_walking_minutes(self):
         for text, expected in (("역까지 5분 거리면 좋겠어요", {"station": 300}), ("지하철역 5분 거리", {"station": 300}), ("마트까지 5분이면 좋겠어요", {"mart": 300}),
                                ("집에서 5분 거리 편의점", {"convenience": 300}), ("역에서 10분 이내", {"station": 600}), ("역까지 12분", {"station": 720}), ("학교까지 15분 이내면 좋겠어요", {"education": 900}), ("초등학교 10분 거리", {"education": 600}), ("공원에서 30분씩 뛰어요", {"park": 800}), ("산책 30분 정도 해요", {"park": 800}),
-                               ("역까지 버스로 10분", {}), ("차로 5분 거리 마트", {}), ("역까지 10분 이상 걸려도 괜찮아요", {})):
+                               ("역까지 버스로 10분", {}), ("차로 5분 거리 마트", {}),
+                               ("출퇴근 40분 이내 역세권 월세 60 이하", {"station": 800}), ("통학 20분 이내 편의점 가까운 집", {"convenience": 300}), ("출근 도보 10분 편의점 가까운 집", {"convenience": 300}),
+                               ("둔산동에서 30분 거리 편의점 가까운 집", {"convenience": 300}), ("시청 30분 이내 역세권", {"station": 800}), ("역까지 5~10분", {"station": 600}),
+                               ("차로 마트까지 10분이면 충분해요", {}), ("버스로 역까지 10분 이내면 좋겠어요", {}), ("자전거로 역까지 10분", {}), ("마트까지 차 타고 10분", {}), ("역에서 5분", {"station": 300}), ("지금 집은 역까지 20분 걸려요", {}),
+                               ("지금은 역까지 20분인데 10분 이내면 좋겠어요", {}), ("공원에서 30분 정도 산책해요", {"park": 800}), ("카페에서 40분 정도 공부해요", {"cafe": 300}),
+                               ("지하철로 다녀서 역까지 10분 이내", {"station": 600}), ("회사까지 차로 20분이고 마트까지 5분", {"mart": 300}), ("지하철역 10분 이내 편의점 5분 이내", {"station": 600, "convenience": 300}),
+                               ("학교에서 500m 이상 떨어지면 좋겠어요", {}), ("역에서 1km 이상 떨어졌으면 좋겠어요", {}), ("역까지 10분 이상 걸려도 괜찮아요", {})):
             self.assertEqual({key: limit for key, (_, limit) in read(text)[1].items()}, expected, text)
 
     def test_only_and_never_give_up_are_musts(self):
