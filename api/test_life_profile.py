@@ -37,6 +37,7 @@ class LifeProfileTest(unittest.TestCase):
         self.assertEqual(read("편의점하고 마트가 꼭 가까워야 해요")[1], {"convenience": ("must", 300), "mart": ("must", 500)})
         self.assertEqual(read("편의점은 꼭 필요한 건 아니에요")[1], {"convenience": ("prefer", 300)})
         self.assertEqual(read("마트가 없으면 불편해요")[1], {"mart": ("must", 500)})
+        self.assertEqual(read("병원에 자주 가야 해요")[1], {"medical": ("prefer", 1600)})
         self.assertEqual(read("오래된 집은 싫어요")[1], {"newness": ("prefer", 10)})
         self.assertEqual(read("오래된 집도 괜찮아요")[1], {})
 
@@ -48,6 +49,29 @@ class LifeProfileTest(unittest.TestCase):
                                  ("역이 멀면 안 돼요", "station", "must"), ("층간소음은 없어야 해요", "noise", "must"),
                                  ("마트가 멀지 않았으면 좋겠어요", "mart", "prefer"), ("구축보다 신축이 좋아요", "newness", "prefer")):
             self.assertEqual({k: v[0] for k, v in read(text)[1].items()}, {key: level}, text)
+
+    def test_disliking_a_place_for_a_reason_is_not_a_wish(self):
+        for text, key in (("역 근처는 시끄러워서 싫어요", "station"), ("카페 근처는 시끄러워서 싫어요", "cafe"), ("역세권은 비싸서 싫어요", "station"),
+                          ("역세권은 비싸서 부담스러워요", "station"), ("새 아파트는 비싸서 싫어요", "newness"), ("병원 근처는 구급차 소리 때문에 싫어요", "medical"),
+                          ("오래된 집은 괜찮아요", "newness"), ("구축이라도 관리가 잘 된 집", "newness"), ("구축 위주로 보고 있어요", "newness")):
+            result, found = read(text)
+            self.assertNotIn(key, found, text)
+            self.assertTrue(result["unread"] or result["skipped"], text)
+
+    def test_a_wish_and_a_refusal_in_one_text(self):
+        for text in ("마트 가기 힘든 곳은 싫어요. 마트가 가까웠으면 좋겠어요", "마트 앞은 싫지만 마트가 가까웠으면 좋겠어요"):
+            self.assertEqual(read(text)[1], {"mart": ("prefer", 500)}, text)
+        for text in ("커피를 안 마셔서 카페는 필요 없어요", "산책은 좋아하는데 공원은 멀어도 돼요", "마트는 배달시키니까 없어도 돼요"):
+            result, found = read(text)
+            self.assertEqual((found, len(result["skipped"])), ({}, 1), text)
+        result, found = read("스터디카페가 가까우면 좋고 독서실은 필요 없어요")
+        self.assertEqual((set(found), result["unread"]), ({"study"}, ["독서실은 필요 없어요"]))
+        self.assertEqual(read("편의점이 가까워야 불안하지 않아요")[1], {"convenience": ("prefer", 300)})
+
+    def test_must_covers_a_whole_list(self):
+        for text in ("역세권/편의점/약국 필수", "역세권+편의점+약국 필수", "역세권, 편의점 및 약국 필수", "필수 조건은 역세권과 편의점, 약국입니다", "꼭 있어야 하는 것은 역세권, 편의점, 약국이에요"):
+            self.assertEqual(read(text)[1], {"station": ("must", 800), "convenience": ("must", 300), "pharmacy": ("must", 500)}, text)
+        self.assertEqual(read("필수는 아니지만 편의점이 있으면 좋아요")[1], {"convenience": ("prefer", 300)})
 
     def test_must_stays_with_its_own_word(self):
         for text in ("편의점은 꼭 필요한데 카페는 있으면 좋겠어요", "편의점이 꼭 있어야 해요 카페는 있으면 좋고요", "편의점과 카페 중 편의점은 꼭 필요해요"):
@@ -92,11 +116,12 @@ class LifeProfileTest(unittest.TestCase):
                                ("월세 50에서 70만원 사이", 70), ("월세 최소 40 최대 70", 70), ("월세 1000에 50", 50), ("월 60만원까지", 60)):
             self.assertEqual(read(text)[0]["budget"]["value10k"], expected, text)
         for text, limit in (("병원이 1.2km 이내", 1200), ("2020년 이후 신축", api.CURRENT_YEAR - 2020), ("2005년 이후 준공", api.CURRENT_YEAR - 2005),
-                            ("지은 지 20년 넘은 집은 싫어요", 20), ("2년 계약으로 신축 원해요", 10)):
+                            ("지은 지 20년 넘은 집은 싫어요", 20), ("2년 계약으로 신축 원해요", 10), ("신축 아파트에서 2년 정도 살 계획이에요", 10),
+                            ("회사까지 걸어서 10분 편의점 가까운 곳", 300)):
             self.assertEqual([item[1] for item in read(text)[1].values()], [limit], text)
         self.assertEqual(read("편의점은 도보로 5분 병원은 도보로 20분 안에 있어야 해요")[1], {"convenience": ("prefer", 300), "medical": ("must", 1200)})
         self.assertEqual(read("도보 5분 편의점이랑 도보 10분 병원이 꼭 있어야 해요")[1], {"convenience": ("must", 300), "medical": ("must", 600)})
-        for text in ("저는 월 250만원 벌어요", "매달 30만원씩 저축해요", "월 2회 출근해요", "월급은 250만원이에요", "관리비는 월 10만원 이하", "전세대출 2억 받을 거예요", "5월 60일"):
+        for text in ("저는 월 250만원 벌어요", "지금 월세 70 내는데 50으로 줄이고 싶어요", "매달 30만원씩 저축해요", "월 2회 출근해요", "월급은 250만원이에요", "관리비는 월 10만원 이하", "전세대출 2억 받을 거예요", "5월 60일"):
             self.assertIsNone(read(text)[0]["budget"], text)
 
     def test_destination_is_a_known_daejeon_place_near_work_words(self):
@@ -110,6 +135,7 @@ class LifeProfileTest(unittest.TestCase):
         self.assertIsNone(read("둔산동에서 살고 싶어요")[0]["destination"])
         self.assertIsNone(read("성남으로 출근해요")[0]["destination"])
         self.assertIn("봉명동", read("둔산동에 살면서 봉명동으로 출근해요")[0]["destination"]["address"])
+        self.assertIsNone(read("회사가 세종이라 반석동이 좋아요")[0]["destination"])
         self.assertIsNone(read("예전엔 둔산동으로 출근했는데 지금은 재택해요")[0]["destination"])
 
     def test_no_age_or_gender_condition(self):
@@ -140,6 +166,7 @@ class LifeProfileTest(unittest.TestCase):
             return [(item["key"], item["level"]) for item in api.life_profile_response({"text": text}, answer)["conditions"] if item["source"] == "ai"]
         self.assertEqual(ai("약은 반드시 매주 받으러 가야 해요", "pharmacy", "약은 반드시 매주 받으러 가야 해요"), [("pharmacy", "prefer")])
         for text, key, quote in (("도서관이 꼭 가까워야 해요", "study", "도서관이 꼭 가까워야 해요"), ("여자 혼자 살아요", "security", "여자 혼자 살아요"),
+                                 ("70대 부모님과 함께 살아요", "elevator", "70대 부모님과 함께 살아요"), ("아이가 셋이에요", "education", "아이가 셋이에요"),
                                  ("편의점은 꼭 있어야 해요", "gym", "해요"), ("이제 역은 별로 필요 없어요", "station", "이제 역은"),
                                  ("편의점은 피하고 싶어요", "convenience", "편의점은 피하고 싶어요")):
             self.assertEqual(ai(text, key, quote), [], text)
@@ -149,6 +176,10 @@ class LifeProfileTest(unittest.TestCase):
         found = re.findall(r'\["(\w+)", "([^"]+)", (\d+)\]', source)
         self.assertEqual({key: (label, int(limit)) for key, label, limit in found},
                          {key: (profile.BY_KEY[key]["label"], profile.BY_KEY[key]["limit"]) for key in ("medical", "education", "park")})
+
+    def test_long_blanks_do_not_slow_the_reader(self):
+        text = profile.clean_text("월세 1" + " " * 200 + "1" + " " * 200 + "1")
+        self.assertEqual(text, "월세 1 1 1")
 
     def test_bad_requests(self):
         for value in (None, "", "  ", 3, "가" * 501, "편의점 \ud800"):

@@ -21,7 +21,7 @@ LIMIT_RANGE = {"distance": (100, 3000), "age": (1, 50)}
 # words=원하는 것, avoid=피하고 싶은 것(말하면 반대쪽을 원한다는 뜻), absent=해당 없다는 말
 CONDITIONS = [
     {"key": "station", "label": "지하철·기차역", "kind": "distance", "limit": 800,
-     "words": r"역세권|지하철\s*역|(?<![가-힣])역(?:은|이|도|까지|에서|이랑|하고|과)?\s*(?=가까|근처|도보|옆|걸어|꼭|필요|없|상관|멀)|가까운\s*역|지하철이?\s*(?=가까|근처)"},
+     "words": r"역세권|지하철\s*역|(?<![가-힣])역(?:은|이|도|까지|에서|이랑|하고|과)?\s*(?=가까|가깝|근처|도보|옆|걸어|꼭|필요|없|상관|멀)|가까운\s*역|지하철이?\s*(?=가까|가깝|근처)"},
     {"key": "convenience", "label": "편의점", "kind": "distance", "limit": 300, "words": r"편의점"},
     {"key": "mart", "label": "슈퍼마켓", "kind": "distance", "limit": 500,
      "words": r"(?<!대형)(?<!대형\s)(?<!롯데)(?<!이)(?<!스)마트|슈퍼|장\s*(?:보|봐|볼)"},
@@ -30,13 +30,13 @@ CONDITIONS = [
     {"key": "medical", "label": "병원", "kind": "distance", "limit": 1600, "words": r"(?<!동물)(?<!동물\s)병원"},
     {"key": "vet", "label": "동물병원", "kind": "distance", "limit": 1000, "words": r"동물\s*병원"},
     {"key": "laundry", "label": "세탁소", "kind": "distance", "limit": 500, "words": r"세탁소"},
-    {"key": "gym", "label": "헬스장", "kind": "distance", "limit": 500, "words": r"헬스|피트니스|운동\s*시설"},
+    {"key": "gym", "label": "헬스장", "kind": "distance", "limit": 500, "words": r"헬스(?:장|클럽)?|피트니스|운동\s*시설"},
     {"key": "study", "label": "독서실·스터디카페", "kind": "distance", "limit": 500, "words": r"스터디\s*카페|독서실"},
     {"key": "education", "label": "초·중·고", "kind": "distance", "limit": 800,
-     "words": r"초등학교|중학교|고등학교|초품아|학군|(?:아이|애|자녀)\S*\s*(?:학교|교육|통학)|(?<![가-힣])학교(?:는|가|도)?\s*(?=가까|근처|도보|있|꼭|필요|없|상관|멀|\d)"},
+     "words": r"초등학교|중학교|고등학교|초품아|학군|(?:아이|애|자녀)\S*\s*(?:학교|교육|통학)|(?<![가-힣])학교(?:는|가|도|까지)?\s*(?=가까|가깝|근처|도보|있|꼭|필요|없|상관|멀|\d)"},
     {"key": "park", "label": "공원", "kind": "distance", "limit": 800, "words": r"공원|산책|조깅|러닝|달리기"},
     {"key": "newness", "label": "준공 연차", "kind": "age", "limit": 10,
-     "words": r"신축|새\s*아파트|새\s*집|지은\s*지|준공", "avoid": r"오래된|낡은|구축|노후"},
+     "words": r"신축|새\s*아파트|새\s*집(?!증후군)|지은\s*지|준공", "avoid": r"오래된|낡은|구축|노후"},
     {"key": "maintenance", "label": "관리비", "kind": "ask", "words": r"관리비",
      "questions": ["관리비는 매달 얼마이고, 난방·수도·인터넷 중 무엇이 들어 있나요?", "지난겨울 관리비 고지서를 볼 수 있나요?"]},
     {"key": "light", "label": "채광", "kind": "ask", "words": r"채광|햇빛|햇볕|햇살|해가\s*잘|남향|밝은\s*집", "avoid": r"어두운\s*(?:집|방)",
@@ -70,30 +70,40 @@ _WORDS = {key: re.compile(item["words"], re.I) for key, item in BY_KEY.items()}
 _AVOID = {key: re.compile(item["avoid"]) for key, item in BY_KEY.items() if item.get("avoid")}
 _ABSENT = {key: re.compile(item["absent"]) for key, item in BY_KEY.items() if item.get("absent")}
 # 뜻이 바뀌는 곳. 숫자 안의 쉼표와 마침표(300,000원, 1.5억)에서는 나누지 않는다.
-_BREAK = re.compile(r"[!?\n;·]+|(?<!\d)[.,]+|[.,]+(?!\d)|(?<=[고며])\s+|(?<=지만)\s+|(?<=면서)\s+|(?<=니까)\s+|(?<=니다)\s+"
+_BREAK = re.compile(r"[!?\n;·]+|(?<!\d)[.,]+|[.,]+(?!\d)|(?<=[고며])\s+|(?<=지만)\s+|(?<=면서)\s+|(?<=니다)\s+"
                     r"|(?<=[가-힣]데)(?<!가운데)\s+|(?<=[가-힣]요)(?<!필요)(?<!중요)(?<!주요)(?<!수요)\s+")
-_JOINER = re.compile(r"[\s,]*(?:이?랑|하고|과|와|도|이나|나)?[\s,]*")
+_JOINER = re.compile(r"[\s,+/&·]*(?:이?랑|하고|과|와|도|이나|나|및|그리고|또는)?[\s,+/&·]*")
 _WITH_NEXT = re.compile(r"\s*(?:이?랑|하고|과|와)\s")
-_MUST = re.compile(r"꼭|반드시|필수|무조건|절대|있어야|없어야|이어야|여야|야\s*(?:해|하|합|돼|되|됩|만)"
-                   r"|면\s*(?:안\s*(?:돼|되|됩)|못\s*살|곤란|힘들|불편)|없이\s*못")
+_LIST_REST = re.compile(r"(?:[\s,+/&·]|이?랑|하고|과|와|도|및|그리고|이에요|예요|입니다|이요|요)*")
+_HEADER = re.compile(r"(?:필수|꼭|반드시|무조건)[^,.]*(?:은|는|건|:)\s*(?!아니|아닌)$")  # '꼭 있어야 하는 것은 편의점, 약국'
+_MUST = re.compile(r"꼭|반드시|필수|무조건|절대|있어야|없어야|이어야|여야|(?<![가녀])야\s*(?:해|하|합|돼|되|됩|만)"
+                   r"|면\s*(?:안\s*(?:돼|되|됩)|못\s*살|곤란|힘들|불편)|없이(?:는)?\s*못")
 _NOT_MUST = re.compile(r"(?:꼭|반드시|필수|어야|여야)[^.]{0,14}(?:아니|않)|중에?\s*(?:하나|한\s*곳)")  # '둘 중 하나는 꼭'은 각각이 필수라는 뜻이 아니다
 # 두 번 부정한 말은 지우고 읽는다: '필요 없는 게 아니라', '멀지 않은', '얼마 안 된'
-_DOUBLE = re.compile(r"(?:필요|상관)\s*없(?:는|다는)\s*(?:게|건|것이|것은)\s*아니\S*|\S*지\s*(?:않(?!아도)|말)\S*(?=\s*(?:곳|집|데|았|으면|게))"
-                     r"|(?:멀|넘|높|비싸|심하|나쁘|좁|없)지\s*(?:않(?!아도)|말)\S*|안\s*(?:멀|넘|비싸|비싼)\S*|얼마\s*안\s*\S+")
-_LACK = re.compile(r"(?<!필요)(?<!필요\s)(?<!상관)(?<!상관\s)(?<!관심)(?<!관심\s)없|아니면|멀|(?<![가-힣])먼|안\s*(?:들|드|되|돼|보|좋)"
-                   r"|불편|비싸|비싼|높|넘|이상|이전|오래|허술|좁|부족|나쁜|나쁘|심한|심하|적은|적으")
-_BAD = re.compile(r"싫|별로|곤란|안\s*(?:돼|되|됩|된)|못\s*(?:살|견|참)|힘들|불편|피하|피했|제외|빼|말고|걱정|부담|스트레스|최악|불안|사양")
-_REFUSE = re.compile(r"(?:필요|상관|관심)\s*(?:은|는|이|가|도)?\s*없(?!이)|필요\s*(?:하지|치)\s*않|중요하지\s*않|안\s*(?:필요|중요)"
-                     r"|(?:없어|않아|멀어|아니어|아니여|아니라|아니더라)도|안\s*가(?!까)|안\s*(?:다|해|하|타|써|쓰|봐)|빼고|빼\s*주|제외|말고")
-_DOES_NOT_MIND = re.compile(r"상관\s*(?:은|이)?\s*없(?!이)|도\s*(?:괜찮|돼|됩|좋)|신경\s*안|무관|안\s*(?:중요|예민)")
+# '불안하지', '동안 다녀요'의 '안'은 부정이 아니라서 앞 글자를 본다.
+_DOUBLE = re.compile(r"(?:필요|상관)\s*없(?:는|다는)\s*(?:게|건|것이|것은)\s*아니\S*|(?:멀|넘|높|비싸|심하|나쁘|좁|없)지\s*(?:않(?!아도)|말)\S*"
+                     r"|(?<![불동편치])안\s*(?:멀|넘|비싸|비싼)\S*|얼마\s*안\s*\S+")
+# 조건이 모자란 상태. 이 말 뒤에 싫다는 말이 오면 그 조건을 원하는 것이다. '비싸서 싫어요'는 이유일 뿐이라 넣지 않는다.
+_NO = r"(?<!필요)(?<!필요\s)(?<!상관)(?<!상관\s)(?<!관심)(?<!관심\s)없|아니면|멀|(?<![가-힣])먼|(?:이상|넘)\S*면|(?:힘든|어려운|불편한|부족한)\s*(?:곳|집|데|동네)"
+_LACK = {"distance": re.compile(_NO), "age": re.compile(_NO + r"|넘[는은]|이상|이전|오래"),
+         "ask": re.compile(_NO + r"|금지|(?<![불동편치])안\s*(?:들|드|되|돼|좋은)|(?:비싼|높은|넘는|허술한|좁은|나쁜|심한|적은)|(?:비싸|높으|허술하|좁으|나쁘|심하|적으|불편하|부족하)면")}
+_BAD = re.compile(r"싫|별로|곤란|(?<![불동편치])안\s*(?:돼|되|됩|된)|못\s*(?:살|견|참)|힘들|불편|피하|피했|제외|빼|말고|걱정|부담|스트레스|최악|불안|사양")
+_REFUSE = re.compile(r"(?:필요|상관|관심)\s*(?:은|는|이|가|도)?\s*없(?!이)|필요\s*(?:하지|치)\s*않|중요하지\s*않|(?<![불동편치])안\s*(?:필요|중요)"
+                     r"|(?:없어|않아|멀어|아니어|아니여|아니라|아니더라)도|(?<![불동편치])안\s*가(?!까)|(?<![불동편치])안\s*(?:다|해|하|타|써|쓰|봐|마)|빼고|빼\s*주|제외|말고"
+                     r"|^\s*(?:을|를|은|는|에)?\s*\S{0,3}지\s*(?:는\s*)?않(?:아요|습|는|고)")
+_DOES_NOT_MIND = re.compile(r"상관\s*(?:은|이)?\s*없(?!이)|[도은는]\s*(?:괜찮|돼|됩|좋)|신경\s*(?:안|쓰지)|무관|(?<![불동편치])안\s*(?:중요|예민)|예민하지\s*않|둔감")
 _AGAINST = re.compile(r"싫|별로|피하|피했|떨어[진져]|사양|최악")
+_CON = re.compile(r"비싸|비싼|시끄|복잡|위험|불안|부담|걱정|힘들|불편|나쁘|스트레스")  # 원하는지 싫은지 알 수 없는 불평
+_WISH = re.compile(r"가까[워웠우운]|있었?으면|좋겠|필요|원해|원합")
 _LIKES = re.compile(r"좋|선호|원해|원합|원하|찾")
-_LESS = re.compile(r"없|않|안\s|적|덜|피하|피했|싫|말|아니|별로|제외|빼")
+_DISLIKES = re.compile(r"없|않|안\s|적은|적었|덜|피하|피했|싫|말고|아니|별로|제외|빼|힘들|힘든|불편|예민|무서|걱정|스트레스|부담|심[해하한]|곤란|못\s|때문|밝|안전")
 _REST = re.compile(r"다른\s*(?:건|거|것|데|곳|조건|시설)|나머지|그\s*외")
+_PLACE_ONLY = re.compile(r"\s*(?:바로\s*)?(?:근처|옆|앞|주변|인근|쪽)?(?:은|는|이|가|도|에|에서|에는)?\s*")
+_TO_ELSEWHERE = re.compile(r"\S+까지\s*(?:는\s*)?\D{0,8}\d[\d.]*\s*(?:분|km|킬로|m|미터)\s*(?:이내|안|거리)?(?:에|의)?")
 # 자료나 계산식이 없는 것. 읽은 척하지 않고 화면에 이름을 적는다.
 _OUTSIDE = re.compile(r"도서관|어린이집|유치원|버스\s*정[류거]장|은행(?!동)|우체국|미용실|영화관|백화점|(?<![가-힣])시장|수영장|맛집|식당|빨래방"
                       r"|소아과|치과|내과|이비인후과|정형외과|산부인과|피부과|안과|한의원|보건소|보증금")
-_ASKS = re.compile(r"꼭|필수|어야|여야|가까|근처|좋|싫|원하|원해|필요|중요|이하|이내|까지|무서|불안|\d")
+_ASKS = re.compile(r"꼭|필수|어야|여야|가까|가깝|근처|좋|싫|원하|원해|필요|중요|이하|이내|까지|무서|불안|\d")
 
 
 def _clauses(text: str) -> list[tuple[int, int]]:
@@ -113,7 +123,17 @@ def _clauses(text: str) -> list[tuple[int, int]]:
             merged[-1][0] = span[0]
         else:
             merged.append(span)
-    return [(a, b) for a, b in reversed(merged)]
+    clauses: list[tuple[int, int]] = []
+    for start, end in reversed(merged):
+        # '꼭 있어야 하는 것은 편의점, 약국, 병원이에요'의 뒤쪽 이름은 앞의 '꼭'에 걸린다.
+        piece = text[start:end]
+        rest = re.sub("|".join(word.pattern for word in _WORDS.values()), "", piece, flags=re.I)
+        if clauses and rest != piece and _LIST_REST.fullmatch(rest) and not re.search(r"[.!?\n]", text[clauses[-1][1]:start]) \
+                and any(item["header"] for item in _mentions(text[slice(*clauses[-1])])):
+            clauses[-1] = (clauses[-1][0], end)
+        else:
+            clauses.append((start, end))
+    return clauses
 
 
 def _sentences(text: str) -> list[tuple[int, int]]:
@@ -128,45 +148,57 @@ def _mentions(clause: str) -> list[dict]:
     """조건 낱말마다 그 낱말에 걸린 말만 떼어 준다. '편의점은 꼭 필요하고 카페는'의 '꼭'이 카페로 번지지 않는다.
 
     before=이 낱말 앞에서 꾸미는 말('도보 5분 거리'), after=뒤의 서술어. '편의점이랑 카페는 꼭'은 서술어를 나눠 쓴다.
+    header='필수 조건은'처럼 앞에서 나열 전체에 걸린 말이 있는지.
     """
     hits = sorted((match.start(), match.end(), key, wanted) for table, wanted in ((_WORDS, True), (_AVOID, False))
                   for key, pattern in table.items() for match in pattern.finditer(clause))
     result: list[dict] = []
     for start, end, key, wanted in reversed(hits):
-        following = [item for item in result if item["start"] >= end]
-        following = min(following, key=lambda item: item["start"]) if following else None
-        after = clause[end:following["start"]] if following else clause[end:]
+        following = min((item for item in result if item["start"] >= end), key=lambda item: item["start"], default=None)
+        after, joined = clause[end:following["start"]] if following else clause[end:], False
         if following and _JOINER.fullmatch(after):
-            after = following["after"]
-        elif following and (joined := _WITH_NEXT.match(after)):
-            following["before"] = after[joined.end():]
-            after = following["after"]
-        result.append({"start": start, "key": key, "wanted": wanted, "after": after, "before": ""})
-    if result:
-        result[-1]["before"] = clause[:result[-1]["start"]]
-    return result[::-1]
+            after, joined = following["after"], True
+        elif following and (link := _WITH_NEXT.match(after)):
+            following["before"] = after[link.end():]
+            after, joined = following["after"], True
+        elif following and wanted and not following["wanted"] and _PLACE_ONLY.fullmatch(after):
+            after = clause[end:following["start"]] + following["word"] + following["after"]  # '역 근처는 시끄러워서 싫어요'
+        result.append({"start": start, "word": clause[start:end], "key": key, "wanted": wanted, "after": after, "before": "", "joined": joined})
+    result.reverse()
+    header = False
+    for index, item in enumerate(result):
+        if not index:
+            item["before"] = clause[:item["start"]]
+        header = item["header"] = bool(_HEADER.search(item["before"])) if not index else header and result[index - 1]["joined"]
+    return result
 
 
 def _judge(mention: dict) -> str:
     """want=원함, refuse=필요 없음, against=반대를 원해서 점수로 만들 수 없음, unclear=애매함, skip=비교 대상일 뿐."""
-    after = _DOUBLE.sub(" ", _REST.split(mention["after"])[0])
-    if re.match(r"\s*보다", after):
+    raw = _REST.split(mention["after"])[0]
+    if re.match(r"\s*보다", raw):
         return "skip"
     if not mention["wanted"]:
-        if _DOES_NOT_MIND.search(after):
+        if _DOES_NOT_MIND.search(raw):
             return "refuse"
-        return "against" if _LIKES.search(after) and not _LESS.search(after) else "want"
+        if _DISLIKES.search(raw):
+            return "want"
+        if _LIKES.search(raw):
+            return "against"
+        return "want" if BY_KEY[mention["key"]]["kind"] == "ask" else "unclear"  # '구축 위주로 봐요'를 신축으로 읽지 않는다
     if re.search(r"(?:필요|상관)\s*없는\s*(?:건|것은|거는)\s*$", mention["before"]):
         return "refuse"
-    absent = _ABSENT.get(mention["key"])
-    lack = _LACK.search(after)
+    after, kind, absent = _DOUBLE.sub(" ", raw), BY_KEY[mention["key"]]["kind"], _ABSENT.get(mention["key"])
+    lack = _LACK[kind].search(after)
     if lack and _BAD.search(after, lack.end()):
         return "want"  # '마트가 멀면 싫어요', '엘리베이터 없는 집은 빼고'
     if _REFUSE.search(after) or absent and absent.search(after) or lack and _DOES_NOT_MIND.search(after, lack.start()):
         return "refuse"
     if _AGAINST.search(after) or lack and _LIKES.search(after, lack.end()):
         return "against"
-    return "unclear" if lack else "want"
+    if lack or kind != "ask" and _CON.search(after) and not _WISH.search(after):
+        return "unclear"
+    return "want"
 
 
 def _limit(kind: str, words: str, before: bool = False) -> int | None:
@@ -180,9 +212,9 @@ def _limit(kind: str, words: str, before: bool = False) -> int | None:
     elif kind == "age":
         if built := re.search(r"(?<!\d)((?:19|20)\d{2})\s*년(?!생)", words):
             value = CURRENT_YEAR - int(built.group(1))
-        # 낱말 앞의 햇수는 '2년 계약으로 신축'처럼 딴 얘기일 수 있어 기준을 뜻하는 말이 붙을 때만 읽는다.
-        elif years := re.search(r"(?<!\d)(\d{1,2})\s*년" + (r"\s*(?:이내|이하|안|미만|차|된|넘|이상)" if before else ""), words):
-            value = int(years.group(1))
+        # '신축에서 2년 살 계획'처럼 딴 얘기일 수 있어, 낱말 바로 뒤가 아니면 기준을 뜻하는 말이 붙을 때만 읽는다.
+        elif years := re.search(r"(?<!\d)(\d{1,2})\s*년\s*(?:이내|이하|안|미만|차|된|넘|이상)" + ("" if before else r"|^\s*(\d{1,2})\s*년"), words):
+            value = int(next(filter(None, years.groups())))
     if value is None:
         return None
     low, high = LIMIT_RANGE[kind]
@@ -199,6 +231,7 @@ _BUDGETS = [  # 월세·전세라고 밝힌 금액을 먼저 찾고, '월 60만�
 ]
 _BUDGET_RANGE = {"monthly": (10, 400), "jeonse": (1000, 200000)}
 _NOT_RENT = re.compile(r"벌|버는|월급|연봉|수입|소득|저축|적금|용돈|생활비|식비|교통비|주차비|받[아는고]|모[아으]")
+_CURRENT_RENT = re.compile(r"지금|현재|내는데|내고\s*있")
 _IS_LIMIT = re.compile(r"까지|이하|이내|안\s*넘|넘지|안으로|안에|안쪽|내로|예산|최대|미만|부담|정도")
 
 
@@ -211,6 +244,8 @@ def _budget(text: str, spans: list[tuple[int, int]]) -> list[dict]:
             # '관리비는 월 10만원 이하'의 금액은 월세 예산이 아니다.
             if "관리비" in clause and "월세" not in clause and "포함" not in clause:
                 continue
+            if _CURRENT_RENT.search(clause):
+                continue
             if not explicit and (_NOT_RENT.search(clause) or not _IS_LIMIT.search(clause)):
                 continue
             for mode, pattern in patterns:
@@ -221,7 +256,7 @@ def _budget(text: str, spans: list[tuple[int, int]]) -> list[dict]:
                     if value is not None and not counter and low <= value <= high:
                         found.setdefault(mode, {
                             "mode": mode, "value10k": value, "quote": _quote(text, span),
-                            "includesMaintenance": bool(re.search(r"관리비\D{0,4}(?:포함|까지)|포함\D{0,6}관리비", clause))})
+                            "includesMaintenance": bool(re.search(r"관리비\D{0,4}(?:포함|까지)|포함\D{0,6}관리비", text))})
         if found:
             return list(found.values())
     return []
@@ -241,25 +276,22 @@ def _commute(text: str, spans: list[tuple[int, int]]) -> dict | None:
 
 def _destination(text: str, spans: list[tuple[int, int]], places: dict[str, dict]) -> list[dict]:
     """직장·학교를 말한 부분에서만 아는 지명을 말한 순서대로 찾는다. 바깥 검색 API에는 문장을 보내지 않는다."""
-    # '둔산동으로 지하철 타고 출근'처럼 나뉜 말도 있어 조각에서 먼저 찾고, 없으면 문장 전체에서 찾는다.
-    for group in (spans, _sentences(text)):
-        found: dict[str, dict] = {}
-        for span in group:
-            clause = text[span[0]:span[1]]
-            if not re.search(r"출근|퇴근|통근|통학|직장|회사|근무|다니|다녀|일해|일하", clause) \
-                    or re.search(r"예전|옛날|전에는|했었|했는데|했지만|다녔|그만", clause):
-                continue
-            hits: list[tuple[int, int, str]] = []
-            for name in sorted(places, key=len, reverse=True):
-                for match in re.finditer(rf"(?<![가-힣]){re.escape(name)}(?=$|\s|[,.]|으로|로|에|쪽|까지|이|가|예|라|고|인데|근처|역|인근)", clause):
-                    lives = re.match(r"\s*(?:에서?)?\s*(?:살|사는|거주)", clause[match.end():])
-                    if not lives and not any(a < match.end() and match.start() < b for a, b, _ in hits):
-                        hits.append((*match.span(), name))
-            for _, _, name in sorted(hits):
-                found.setdefault(places[name]["address"], {**places[name], "quote": _quote(text, span)})
-        if found:
-            return list(found.values())
-    return []
+    # '둔산동으로 지하철 타고 출근'처럼 나뉜 말도 있어 조각에서 먼저 찾고, 문장 전체에서 나머지를 찾는다.
+    found: dict[str, dict] = {}
+    for span in [*spans, *_sentences(text)]:
+        clause = text[span[0]:span[1]]
+        if not re.search(r"출근|퇴근|통근|통학|직장|회사|근무|다니|다녀|일해|일하", clause) \
+                or re.search(r"예전|옛날|전에는|했었|했는데|했지만|다녔|그만", clause):
+            continue
+        hits: list[tuple[int, int, str]] = []
+        for name in sorted(places, key=len, reverse=True):
+            for match in re.finditer(rf"(?<![가-힣]){re.escape(name)}(?=$|\s|[,.]|으로|로|에|쪽|까지|이|가|예|라|고|인데|근처|역|인근)", clause):
+                lives = re.match(r"\s*(?:쪽)?(?:에서?|이|가|은|는|도)?\s*(?:살|사는|거주|좋|원하|원해|괜찮|마음)", clause[match.end():])
+                if not lives and not any(a < match.end() and match.start() < b for a, b, _ in hits):
+                    hits.append((*match.span(), name))
+        for _, _, name in sorted(hits):
+            found.setdefault(places[name]["address"], {**places[name], "quote": _quote(text, span)})
+    return list(found.values())
 
 
 def extract(text: str, places: dict[str, dict] | None = None) -> dict:
@@ -273,6 +305,7 @@ def extract(text: str, places: dict[str, dict] | None = None) -> dict:
     stated: dict[str, int | None] = {}  # 문장에 적힌 거리·햇수
     skipped: dict[str, dict] = {}
     blocked: set[str] = set()
+    wished: set[str] = set()  # 이름만 나온 것이 아니라 바란다고 말한 조건
     read: list[str] = []
     unsure: list[str] = []
     for span in spans:
@@ -286,29 +319,34 @@ def extract(text: str, places: dict[str, dict] | None = None) -> dict:
                 continue
             read.append(quote)
             if verdict == "refuse":
+                blocked.add(key)
                 skipped[key] = {"key": key, "label": item["label"], "quote": quote}
             if verdict != "want":
                 continue
-            words = mention["before"] + clause[mention["start"]:mention["start"] + 1] + _REST.split(mention["after"])[0]
-            level = "must" if _MUST.search(words) and not _NOT_MUST.search(words) else "prefer"
-            limit = _limit(item["kind"], mention["before"], before=True)
+            if _WISH.search(mention["after"]):
+                wished.add(key)
+            words = mention["before"] + mention["word"] + _REST.split(mention["after"])[0]
+            level = "must" if (mention["header"] or _MUST.search(words)) and not _NOT_MUST.search(words) else "prefer"
+            limit = _limit(item["kind"], _TO_ELSEWHERE.sub("", mention["before"]), before=True)
             if limit is None:
                 limit = _limit(item["kind"], mention["after"])
             stated[key] = stated.get(key) if limit is None else limit
             if key not in found or level == "must" and found[key]["level"] == "prefer":
                 found[key] = condition(key, level, None, quote, "rule")
             found[key]["limit"] = stated[key] if stated[key] is not None else item.get("limit")
-    # '편의점은 피하고 싶어요. 편의점 앞은 시끄러워요'처럼 한 번이라도 피하고 싶다고 했으면 선호로 넣지 않는다.
-    found = {key: item for key, item in found.items() if key not in blocked or item["level"] == "must"}
+    # '산책은 좋아하는데 공원은 멀어도 돼요'는 필요 없다는 말을 따른다. 바란다는 말과 부딪히면 조건은 두고 거절한 말도 보여 준다.
+    wished |= {key for key, item in found.items() if item["level"] == "must"}
+    unsure += [item["quote"] for key, item in skipped.items() if key in found and key in wished]
+    found = {key: item for key, item in found.items() if key not in skipped or key in wished}
     budgets, commute, destinations = _budget(text, spans), _commute(text, spans), _destination(text, spans, places or {})
-    read += [item["quote"] for item in [*budgets, *destinations, *([commute] if commute else [])]]
+    read += [item["quote"] for item in [*budgets, *destinations[:1], *([commute] if commute else [])]]
     outside = [re.sub(r"\s+", " ", match.group()) for match in _OUTSIDE.finditer(text)
                if match.group() != "보증금" or not any("전세" in item["quote"] and "보증금" in item["quote"] for item in budgets)]
     outside += ["전세 예산" if item["mode"] == "jeonse" else "월세 예산" for item in budgets[1:]]
     outside += [f"두 번째 목적지({item['label']})" for item in destinations[1:]]
     return {"conditions": [found[key] for key in BY_KEY if key in found],
             "skipped": [item for key, item in skipped.items() if key not in found],
-            "blocked": sorted((blocked | set(skipped)) - set(found)),
+            "blocked": sorted(blocked - set(found)),
             "budget": budgets[0] if budgets else None, "commuteMode": commute,
             "destination": destinations[0] if destinations else None,
             "outside": list(dict.fromkeys(outside)), "unread": _unread(text, spans, read, unsure)}
@@ -361,7 +399,8 @@ def ai_prompt() -> str:
 
 
 # 사람을 가리키는 말뿐인 근거('여자 혼자 살아요')로는 조건을 만들지 않는다.
-_WHO = re.compile(r"\d+\s*(?:살|세|대)|여자|여성|남자|남성|할머니|할아버지|어르신|노인|대학생|직장인|신혼|부부|외국인|혼자|살아요|살고|살|이에요|예요|입니다|[\s.,!?]")
+_WHO = re.compile(r"\d+\s*(?:살|세|대)|여자|여성|남자|남성|할머니|할아버지|부모님?|어르신|노인|아이|아들|딸|남편|아내|가족|대학생|직장인|신혼|부부|외국인|혼자|함께|같이"
+                  r"|둘|셋|넷|걱정\S*|많아\S*|있어\S*|키[워우]\S*|살아요|살고|살|이에요|예요|입니다|이라서?|[과와가이은는]|[\s.,!?]")
 AI_MIN_QUOTE = 4
 
 
@@ -396,7 +435,8 @@ def add_ai_items(result: dict, text: str, answer: object) -> dict:
 
 
 def clean_text(value: object) -> str:
-    text = value.strip() if isinstance(value, str) else ""
+    # 빈칸을 줄여 둔다. 숫자 사이에 빈칸이 길면 금액을 찾는 정규식이 몇 초씩 걸린다.
+    text = re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", value)).strip() if isinstance(value, str) else ""
     if not text:
         raise ValueError("어떻게 살고 싶은지 한 문장 이상 적어 주세요.")
     if len(text) > MAX_TEXT:
