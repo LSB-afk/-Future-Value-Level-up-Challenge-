@@ -10,6 +10,7 @@ const lifeProfile = (() => {
   let currentYear = 0;
   let includesMaintenance = false;
   let readId = 0;
+  let engine = "";  // 문장을 어디로 보내는지 화면에 알린 뒤에만 채운다. 비어 있으면 AI를 부르지 않는다.
 
   const scored = () => state.lifeConditions.filter((item) => item.kind !== "ask");
   const queryValue = () => scored().map((item) => `${item.key}:${item.level}:${item.limit}`).join(",");
@@ -83,12 +84,14 @@ const lifeProfile = (() => {
     includesMaintenance = Boolean(result.budget?.includesMaintenance);
     if (result.budget) {
       setBudgetMode(result.budget.mode, { refresh: false });
-      setBudget(result.budget.value10k, { refresh: false });
+      const { step } = budgetConfig();
+      setBudget(Math.floor(result.budget.value10k / step) * step, { refresh: false });  // 말한 금액을 넘지 않게 내린다.
       filled.push(`${budgetConfig().shortLabel} 예산 ${formatBudgetValue(state.budget)}`);
     }
     if (result.commuteMode && result.commuteMode.value !== state.commuteMode) {
+      const untouched = JSON.stringify(state.weights) === JSON.stringify(matchDefaultWeights());
       state.commuteMode = state.route.transportMode = result.commuteMode.value;
-      applyPersonaDefaultWeights(state.persona, false);
+      if (untouched) applyPersonaDefaultWeights(state.persona, false);  // 사용자가 고친 비중은 그대로 둔다.
     }
     if (result.commuteMode) filled.push(result.commuteMode.value === "car" ? "자동차" : "대중교통");
     if (result.destination) {
@@ -102,7 +105,9 @@ const lifeProfile = (() => {
     const lines = [];
     if (filled.length) lines.push(`아래 칸에 채웠습니다: ${filled.join(", ")}.`);
     if (result.skipped.length) lines.push(`필요 없다고 하신 조건은 뺐습니다: ${result.skipped.map((item) => item.label).join(", ")}.`);
-    if (result.unread.length) lines.push(`조건으로 바꾸지 못한 문장입니다: ${result.unread.map((line) => `“${line}”`).join(" ")}`);
+    const outside = result.outside.filter((name) => !result.unread.some((line) => line.includes(name)));
+    if (outside.length) lines.push(`아직 추천에 쓰지 못하는 내용입니다: ${outside.join(", ")}.`);
+    if (result.unread.length) lines.push(`조건으로 바꾸지 못한 말입니다: ${result.unread.map((line) => `“${line}”`).join(" ")}`);
     if (!state.lifeConditions.length && !filled.length) lines.push("찾은 조건이 없습니다. 아래 목록에서 직접 추가할 수 있습니다.");
     byId("lifeNotes").innerHTML = lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
   }
@@ -133,8 +138,9 @@ const lifeProfile = (() => {
       changed();
       renderNotes(first, filled);
       byId("lifeRead").disabled = false;
-      status.textContent = "문맥을 더 살펴보고 있습니다. 기다리지 않고 추천을 받아도 됩니다.";
-      const second = await request(text, true).catch(() => first);
+      status.textContent = engine ? "문맥을 더 살펴보고 있습니다. 기다리지 않고 추천을 받아도 됩니다." : "";
+      if (!engine) return;
+      const second = await request(text, engine).catch(() => first);
       if (id !== readId) return;
       const extra = second.conditions.filter((item) => !found.has(item.key) && !state.lifeConditions.some((row) => row.key === item.key));
       status.textContent = "";
@@ -201,10 +207,12 @@ const lifeProfile = (() => {
       byId("lifeProfile").hidden = true;  // 서버가 없으면 문장을 읽을 수 없다.
       return;
     }
-    const engine = await fetchJson("/api/agent-status").catch(() => ({}));
-    if (engine.available && engine.backend === "claude") {
-      byId("lifePrivacy").textContent = "문장은 저장하지 않지만, 조건을 찾으려고 외부 AI(Anthropic Claude)로 보냅니다. 이름이나 연락처는 적지 마세요.";
+    const status = await fetchJson("/api/agent-status").catch(() => ({}));
+    if (!status.available) return;
+    if (status.backend !== "ollama" || !status.local) {
+      byId("lifePrivacy").textContent = `문장은 저장하지 않지만, 조건을 찾으려고 ${status.backend === "claude" ? "외부 AI(Anthropic Claude)로" : "외부 AI 서버로"} 보냅니다. 이름이나 연락처는 적지 마세요.`;
     }
+    engine = status.backend;
   }
 
   // --- 단지 상세와 목록 ---
@@ -212,9 +220,10 @@ const lifeProfile = (() => {
   function cardText(item) {
     if (!scored().length || !item.fitItems) return "";
     const must = (status) => item.fitItems.filter((fit) => fit.level === "must" && fit.status === status).map((fit) => fit.label).join(", ");
-    if (must("fail")) return `필수 조건 안 맞음: ${must("fail")}`;
+    const rough = item.coordinatePrecision === "street" && item.fitItems.some((fit) => fit.kind === "distance") ? " (위치 대략값)" : "";
+    if (must("fail")) return `필수 조건 안 맞음: ${must("fail")}${rough}`;
     if (must("unknown")) return `필수 조건 자료 없음: ${must("unknown")}`;
-    return `생활 조건 ${item.fitItems.length}개 중 ${item.fitItems.filter((fit) => fit.status === "pass").length}개 맞음`;
+    return `생활 조건 ${item.fitItems.length}개 중 ${item.fitItems.filter((fit) => fit.status === "pass").length}개 맞음${rough}`;
   }
 
   function fitLine(item) {
@@ -254,7 +263,7 @@ const lifeProfile = (() => {
     return `<section class="life-fit">
       <h3>나의 주거 조건</h3>
       <ul>${rows.join("")}</ul>
-      ${home.coordinatePrecision === "street" && items.length ? "<p>이 단지는 위치가 대략값이라 실제 거리와 100m 넘게 다를 수 있습니다.</p>" : ""}
+      ${home.coordinatePrecision === "street" && items.length ? "<p>이 단지는 위치가 대략값입니다. 실제 거리와 보통 100m, 많게는 500m까지 다를 수 있습니다.</p>" : ""}
       <p>생활 조건이 잘 맞아도 계약이 안전하다는 뜻은 아닙니다. 전세 점검은 따로 확인하세요.</p>
     </section>
     <section class="visit-questions">

@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from agent_llm import (
@@ -122,7 +123,8 @@ def availability() -> dict:
             "model": MODEL,
             "reason": f"모델 {MODEL}이 없습니다. `ollama pull {MODEL}` 후 다시 시도하세요.",
         }
-    return {"available": True, "backend": "ollama", "model": MODEL, "reason": ""}
+    return {"available": True, "backend": "ollama", "model": MODEL, "reason": "",
+            "local": urllib.parse.urlsplit(HOST).hostname in {"localhost", "127.0.0.1", "::1"}}
 
 
 def _function_tools() -> list[dict]:

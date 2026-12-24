@@ -141,7 +141,7 @@ if __name__ == "__main__":
     assert handle("/api/jeonse-verdict", "POST", "not json")[0] == 400
     assert handle("/api/jeonse-verdict", "POST", "[]")[0] == 400
     assert handle("/api/life-profile", "POST", '{"text": ""}')[0] == 400
-    status, body = handle("/api/life-profile", "POST", json.dumps({"text": "편의점은 꼭 있어야 해요", "ai": True}))
+    status, body = handle("/api/life-profile", "POST", json.dumps({"text": "편의점은 꼭 있어야 해요", "ai": "ollama"}))
     assert status == 200 and json.loads(body)["conditions"][0]["level"] == "must", (status, body[:300])
     assert handle("/api/nope", "POST", "{}")[0] == 404
     verdict_body = json.dumps({

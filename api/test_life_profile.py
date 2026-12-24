@@ -40,6 +40,40 @@ class LifeProfileTest(unittest.TestCase):
         self.assertEqual(read("오래된 집은 싫어요")[1], {"newness": ("prefer", 10)})
         self.assertEqual(read("오래된 집도 괜찮아요")[1], {})
 
+    def test_disliking_the_lack_of_something_means_wanting_it(self):
+        for text, key, level in (("마트가 멀면 싫어요", "mart", "prefer"), ("편의점 없는 곳은 싫어요", "convenience", "prefer"),
+                                 ("엘리베이터 없는 집은 빼고", "elevator", "prefer"), ("햇빛 안 드는 집은 싫어요", "light", "prefer"),
+                                 ("관리비 비싼 곳은 싫어요", "maintenance", "prefer"), ("편의점은 필요 없는 게 아니라 꼭 필요해요", "convenience", "must"),
+                                 ("병원만 가까우면 다른 건 상관없어요", "medical", "prefer"), ("마트가 없으면 절대 안 됩니다", "mart", "must"),
+                                 ("역이 멀면 안 돼요", "station", "must"), ("층간소음은 없어야 해요", "noise", "must"),
+                                 ("마트가 멀지 않았으면 좋겠어요", "mart", "prefer"), ("구축보다 신축이 좋아요", "newness", "prefer")):
+            self.assertEqual({k: v[0] for k, v in read(text)[1].items()}, {key: level}, text)
+
+    def test_must_stays_with_its_own_word(self):
+        for text in ("편의점은 꼭 필요한데 카페는 있으면 좋겠어요", "편의점이 꼭 있어야 해요 카페는 있으면 좋고요", "편의점과 카페 중 편의점은 꼭 필요해요"):
+            self.assertEqual(read(text)[1], {"convenience": ("must", 300), "cafe": ("prefer", 300)}, text)
+        result, found = read("편의점꼭필요 약국필요없음")
+        self.assertEqual((found, result["blocked"]), ({"convenience": ("must", 300)}, ["pharmacy"]))
+        self.assertEqual({level for level, _ in read("편의점이나 마트 둘 중 하나는 꼭 있어야 해요")[1].values()}, {"prefer"})
+
+    def test_refusals_and_opposites_never_become_conditions(self):
+        for text in ("역세권은 아니어도 돼요", "신축 아니어도 돼요", "헬스장은 안 다녀요", "재택 안 해요", "야근이 없어요", "역은 필요 없어요", "엘리베이터 없는 집도 괜찮아요"):
+            result, found = read(text)
+            self.assertEqual((found, len(result["skipped"]), result["unread"]), ({}, 1, []), text)
+        # 반대를 원하는 말은 계산할 수 없다. 못 읽었다고 보여 주고 AI도 넣지 못하게 한다.
+        for text in ("편의점에서 500m 이상 떨어진 곳이 좋아요", "편의점은 피하고 싶어요", "오래된 집이 좋아요", "신축보다 구축이 좋아요"):
+            result, found = read(text)
+            self.assertEqual((found, len(result["blocked"]), result["unread"]), ({}, 1, [text]), text)
+        self.assertEqual(set(read("편의점은 피하고 싶어요. 편의점 앞은 시끄러워요")[1]), {"noise"})
+
+    def test_nothing_is_dropped_silently(self):
+        result, _ = read("편의점은 꼭 있어야 하고 도서관도 꼭 가까워야 해요")
+        self.assertEqual((result["outside"], result["unread"]), (["도서관"], ["도서관도 꼭 가까워야 해요"]))
+        self.assertEqual(read("보증금 1000에 월세 50")[0]["outside"], ["보증금"])
+        self.assertEqual(read("전세 보증금 2억 5천까지")[0]["outside"], [])
+        self.assertEqual(read("월세 50이나 전세 1억")[0]["outside"], ["전세 예산"])
+        self.assertIn("봉명동", read("둔산동으로 출근하고 아내는 봉명동으로 출근해요")[0]["outside"][0])
+
     def test_lookalike_words(self):
         self.assertEqual(set(read("동물병원과 스터디카페가 있으면 좋겠어요")[1]), {"vet", "study"})
         self.assertEqual(set(read("이마트가 가까우면 좋겠어요")[1]), {"bigMart"})
@@ -53,7 +87,16 @@ class LifeProfileTest(unittest.TestCase):
                                ("보증금 1000에 월세 55", ("monthly", 55)), ("전세 말고 월세 60만원", ("monthly", 60))):
             budget = read(text)[0]["budget"]
             self.assertEqual((budget["mode"], budget["value10k"]), expected, text)
-        for text in ("월 2회 출근해요", "월급은 250만원이에요", "관리비는 월 10만원 이하", "전세대출 2억 받을 거예요", "5월 60일"):
+        for text, expected in (("월세 300,000원 이하", 30), ("월세 55.5만원", 55.5), ("전세 1.5억 이하", 15000), ("월 300 벌어요. 월세는 60까지", 60),
+                               ("용돈은 월 50만원이고 전세 1억 찾아요", 10000), ("전세 2억~3억", 30000), ("전세 1억~1억 5천", 15000),
+                               ("월세 50에서 70만원 사이", 70), ("월세 최소 40 최대 70", 70), ("월세 1000에 50", 50), ("월 60만원까지", 60)):
+            self.assertEqual(read(text)[0]["budget"]["value10k"], expected, text)
+        for text, limit in (("병원이 1.2km 이내", 1200), ("2020년 이후 신축", api.CURRENT_YEAR - 2020), ("2005년 이후 준공", api.CURRENT_YEAR - 2005),
+                            ("지은 지 20년 넘은 집은 싫어요", 20), ("2년 계약으로 신축 원해요", 10)):
+            self.assertEqual([item[1] for item in read(text)[1].values()], [limit], text)
+        self.assertEqual(read("편의점은 도보로 5분 병원은 도보로 20분 안에 있어야 해요")[1], {"convenience": ("prefer", 300), "medical": ("must", 1200)})
+        self.assertEqual(read("도보 5분 편의점이랑 도보 10분 병원이 꼭 있어야 해요")[1], {"convenience": ("must", 300), "medical": ("must", 600)})
+        for text in ("저는 월 250만원 벌어요", "매달 30만원씩 저축해요", "월 2회 출근해요", "월급은 250만원이에요", "관리비는 월 10만원 이하", "전세대출 2억 받을 거예요", "5월 60일"):
             self.assertIsNone(read(text)[0]["budget"], text)
 
     def test_destination_is_a_known_daejeon_place_near_work_words(self):
@@ -66,6 +109,8 @@ class LifeProfileTest(unittest.TestCase):
                 self.assertEqual(found["address"], address)
         self.assertIsNone(read("둔산동에서 살고 싶어요")[0]["destination"])
         self.assertIsNone(read("성남으로 출근해요")[0]["destination"])
+        self.assertIn("봉명동", read("둔산동에 살면서 봉명동으로 출근해요")[0]["destination"]["address"])
+        self.assertIsNone(read("예전엔 둔산동으로 출근했는데 지금은 재택해요")[0]["destination"])
 
     def test_no_age_or_gender_condition(self):
         self.assertEqual(read("25살 여자 대학생이에요")[1], {})
@@ -89,6 +134,16 @@ class LifeProfileTest(unittest.TestCase):
         for engine in (SimpleNamespace(extract_json=broken), SimpleNamespace(extract_json=lambda *_: ["bad"]), None):
             self.assertEqual(api.life_profile_response({"text": text}, engine)["conditions"], [])
 
+    def test_ai_never_sets_must_and_cannot_borrow_a_quote(self):
+        def ai(text, key, quote):
+            answer = SimpleNamespace(extract_json=lambda *_: {"items": [{"key": key, "quote": quote}]})
+            return [(item["key"], item["level"]) for item in api.life_profile_response({"text": text}, answer)["conditions"] if item["source"] == "ai"]
+        self.assertEqual(ai("약은 반드시 매주 받으러 가야 해요", "pharmacy", "약은 반드시 매주 받으러 가야 해요"), [("pharmacy", "prefer")])
+        for text, key, quote in (("도서관이 꼭 가까워야 해요", "study", "도서관이 꼭 가까워야 해요"), ("여자 혼자 살아요", "security", "여자 혼자 살아요"),
+                                 ("편의점은 꼭 있어야 해요", "gym", "해요"), ("이제 역은 별로 필요 없어요", "station", "이제 역은"),
+                                 ("편의점은 피하고 싶어요", "convenience", "편의점은 피하고 싶어요")):
+            self.assertEqual(ai(text, key, quote), [], text)
+
     def test_browser_defaults_match_the_server(self):
         source = (Path(__file__).resolve().parents[1] / "app" / "life-profile.js").read_text(encoding="utf-8")
         found = re.findall(r'\["(\w+)", "([^"]+)", (\d+)\]', source)
@@ -96,10 +151,10 @@ class LifeProfileTest(unittest.TestCase):
                          {key: (profile.BY_KEY[key]["label"], profile.BY_KEY[key]["limit"]) for key in ("medical", "education", "park")})
 
     def test_bad_requests(self):
-        for value in (None, "", "  ", 3, "가" * 501):
+        for value in (None, "", "  ", 3, "가" * 501, "편의점 \ud800"):
             with self.assertRaises(ValueError):
                 profile.clean_text(value)
-        for raw in ("cafe", "cafe:must", "cafe:always:300", "noise:must:300", "nope:must:300", "cafe:must:-1", "cafe:must:3:4"):
+        for raw in ("cafe", "cafe:must", "cafe:always:300", "noise:must:300", "nope:must:300", "cafe:must:-1", "cafe:must:3:4", "cafe:must:300,cafe:prefer:300"):
             with self.assertRaises(ValueError, msg=raw):
                 profile.parse_conditions(raw)
         self.assertEqual(profile.parse_conditions("cafe:must:9999")[0]["limit"], 3000)

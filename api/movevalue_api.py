@@ -1193,11 +1193,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path in {"/api/jeonse-verdict", "/api/property-feedback", "/api/deposit-priority", "/api/life-profile"}:
             try:
-                if parsed.path == "/api/jeonse-verdict" and not precontract_routes.accepts_json(self):
+                if parsed.path in {"/api/jeonse-verdict", "/api/life-profile"} and not precontract_routes.accepts_json(self):
                     return
                 payload = self.read_json_body()
                 if parsed.path == "/api/life-profile":
-                    engine = select_agent_engine()[0] if payload.get("ai") is True else None
+                    # ai는 화면이 사용자에게 알린 엔진 이름이다. 지금 엔진과 다르면 문장을 보내지 않는다.
+                    engine, status = select_agent_engine() if payload.get("ai") else (None, {})
+                    engine = engine if status.get("backend") == payload.get("ai") else None
                     self.send_json(HTTPStatus.OK, life_profile_response(payload, engine))
                 elif parsed.path == "/api/deposit-priority":
                     self.send_json(HTTPStatus.OK, deposit_priority_response(payload))
