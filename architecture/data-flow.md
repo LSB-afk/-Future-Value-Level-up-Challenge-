@@ -6,20 +6,21 @@ MoveValue의 데이터 흐름은 `오프라인 데이터 구축`과 `런타임 A
 
 ```mermaid
 flowchart LR
-    SeoulRent["서울시 부동산 전월세가 정보<br/>2025 실거래"]
-    SeoulApt["서울시 공동주택 아파트 정보<br/>OpenAptInfo"]
-    Soc["병의원·학교·공원 좌표<br/>서울 열린데이터광장"]
-    Safety["치안시설·CCTV·대기측정망<br/>공공데이터 스냅샷"]
+    Rent["국토교통부 대전 전월세<br/>2025 신고 자료"]
+    AptInfo["한국부동산원 단지 정보<br/>+ 상가정보·OSM 좌표"]
+    Soc["병원·학교·공원 좌표<br/>상가정보·OSM"]
+    Safety["지구대·파출소<br/>경찰청"]
     RouteApi["ODsay / TMAP<br/>대중교통 경로"]
     Kakao["Kakao Local<br/>주소 검색"]
     Molit["국토교통부 실거래가<br/>매매·전월세 live 보정"]
     PublicPrice["공동주택 공시가격<br/>PNU 매핑 후 연계"]
     FutureVworld["VWorld / 건축물대장<br/>연계 예정"]
 
-    SeoulRent --> Areas["data/areas.actual.json"]
+    Rent --> Areas["data/areas.actual.json"]
     Soc --> Areas
     Safety --> Areas
-    SeoulApt --> AptSnapshot["data/apartments.seoul.snapshot.json"]
+    AptInfo --> AptSnapshot["data/apartments.daejeon.snapshot.json"]
+    AptSnapshot -. "생활권 중심" .-> Areas
     RouteApi -. "키 있을 때 live" .-> RuntimeRoute["/api/commute-route"]
     Kakao -. "키 있을 때 live" .-> RuntimeRoute
     Molit -. "키 있을 때 live" .-> PriceAdapter["real_estate_price_adapters.py"]
@@ -33,13 +34,13 @@ flowchart LR
 ```mermaid
 flowchart TB
     Start["python3 scripts/build_real_dataset.py"]
-    Download["서울시 전월세 ZIP 다운로드<br/>data/raw/ 저장"]
+    Download["대전 전월세·시설 파일 다운로드<br/>data/raw/daejeon/ 저장"]
     Normalize["면적 15~85㎡ 필터링<br/>법정동·생활권 매핑"]
     Aggregate["월세·보증금·전세 중앙값<br/>매칭 거래 수 집계"]
-    RentExamples["개인정보성 위치 제외<br/>전월세 예시 4건 추출"]
-    Commute["ODsay 키 있으면 경로 API<br/>없으면 테이블 폴백"]
+    RentExamples["개인정보성 위치 제외<br/>전월세 예시 최대 4건 추출"]
+    Commute["ODsay 키 있으면 경로 API<br/>없으면 직선거리 추정"]
     SocCount["병원·학교·공원<br/>반경 1.6km 집계"]
-    SafetyCount["치안시설·CCTV·대기·공원<br/>반경 1.8km 집계"]
+    SafetyCount["치안시설·공원<br/>반경 1.8km 집계"]
     Output["data/areas.actual.json"]
 
     Start --> Download --> Normalize --> Aggregate --> RentExamples
@@ -51,21 +52,16 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     participant Builder as build_apartment_snapshot.py
-    participant Seoul as Seoul OpenAptInfo API
-    participant Snapshot as apartments.seoul.snapshot.json
+    participant Files as 공개 파일(부동산원·상가정보·OSM)
+    participant Snapshot as apartments.daejeon.snapshot.json
     participant API as /api/apartments
     participant Map as Leaflet Map
 
-    Builder->>Seoul: SEOUL_OPEN_API_KEY로 단지 목록 요청
-    alt 실제 키 있음
-        Seoul-->>Builder: 전체 단지 데이터
-        Builder->>Snapshot: 좌표 있는 단지 정규화 저장
-    else sample 또는 키 없음
-        Seoul-->>Builder: 제한 미리보기 또는 실패
-        Builder->>Snapshot: 제한 스냅샷 저장
-    end
+    Builder->>Files: 키 없이 다운로드, data/raw/daejeon/ 캐시
+    Files-->>Builder: 단지 목록과 주소별 좌표
+    Builder->>Snapshot: 좌표를 찾은 단지와 정밀도 저장
     Map->>API: bounds, zoom, cluster 쿼리
-    API->>Snapshot: 키 없으면 스냅샷 읽기
+    API->>Snapshot: 스냅샷 읽기
     API-->>Map: apartment 또는 cluster feature 반환
 ```
 
@@ -80,8 +76,8 @@ sequenceDiagram
 
     User->>Web: 예산, 목적지, 가구 유형, 가중치 입력
     Web->>API: GET /api/recommendations
-    API->>Areas: 생활권 9개 로드
-    API->>API: 통근·비용·SOC·안전환경 점수 계산
+    API->>Areas: 생활권 50개 로드
+    API->>API: 통근·비용·SOC·공원 점수 계산
     API-->>Web: ranking + reasonText + evidence 반환
     Web-->>User: 추천 카드, 지도 마커, 상세 근거 표시
 ```
@@ -122,13 +118,14 @@ sequenceDiagram
 
 | 데이터 | 현재 상태 | 화면 표기 |
 | --- | --- | --- |
-| 생활권 월세·보증금·전세 중앙값 | 서울시 2025 전월세 실데이터 집계 | 실데이터 |
-| 전월세 예시 | 서울시 2025 전월세 공개파일에서 상세 위치 제거 후 추출 | 실거래 예시 |
-| 생활 SOC | 병의원·학교·공원 좌표 스냅샷 반경 집계 | 공공데이터 기반 |
-| 안전·환경 | 치안시설·CCTV·대기측정망·공원 접근성 스냅샷 | 공공데이터 기반 |
-| 통근시간 추천 점수 | ODsay 어댑터 우선, 키 없으면 테이블 폴백 | live 또는 폴백 |
+| 생활권 월세·보증금·전세 중앙값 | 2025년 대전 전월세 신고 자료 집계 | 실데이터 |
+| 전월세 예시 | 2025년 대전 전월세 공개파일에서 상세 위치 제거 후 추출 | 실거래 예시 |
+| 생활 SOC | 병원·학교·공원 좌표 스냅샷 반경 집계 | 공공데이터 기반 |
+| 치안시설·공원 | 지구대·파출소와 공원 좌표 집계 | 공공데이터 기반 |
+| CCTV·대기질 | 대전 자료 미연결 | 표시하지 않음 또는 자료 없음 |
+| 통근시간 추천 점수 | ODsay 어댑터 우선, 키 없으면 직선거리 추정 | live 또는 추정 |
 | 사용자 통근 루트 | Kakao/ODsay/TMAP 키 있으면 live, 없으면 거리 추정 | live 또는 추정 |
-| 아파트 단지 기본정보 | OpenAptInfo live 또는 스냅샷 | 실데이터/제한 스냅샷 |
+| 아파트 단지 기본정보 | 한국부동산원 단지 정보 스냅샷 | 실데이터. 대략 위치는 따로 표시 |
 | 매매·전월세 단지 가격 | 국토교통부 키 있으면 live 보정, 없거나 단지명 매칭 실패 시 생활권 기반 추정 | live 또는 추정 |
 | 공시가격·거래 추이 | 공시가격 PNU 매핑 전 생활권 집계 기반 추정 | 추정/연계 예정 |
 | 등기부 권리관계 | 자동 수집하지 않음 | 사용자 확인 필요 |
@@ -137,10 +134,10 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    Env["환경변수<br/>Kakao·ODsay·TMAP·Seoul·MOLIT"]
+    Env["환경변수<br/>Kakao·ODsay·TMAP·MOLIT"]
     Script["scripts/verify_live_integrations.py"]
     Route["통근 루트 live/폴백 확인"]
-    Apt["OpenAptInfo 전체/스냅샷 확인"]
+    Apt["단지 스냅샷 확인"]
     Price["매매·전월세 live/추정 확인"]
     Report["키 값 없는 JSON 리포트"]
 

@@ -25,8 +25,8 @@ from property_model import build_property_detail  # noqa: E402
 from route_adapters import geocode_with_kakao, resolve_location  # noqa: E402
 
 
-DEFAULT_ORIGIN = "서울특별시 광진구 아차산로 272"
-DEFAULT_DESTINATION = "서울특별시 강남구 테헤란로 152"
+DEFAULT_ORIGIN = "대전광역시 서구 청사로 282"
+DEFAULT_DESTINATION = "대전광역시 유성구 대학로 99"
 
 
 def compact_error(exc: Exception) -> str:
@@ -41,13 +41,13 @@ def route_check(origin_query: str, destination_query: str, provider: str) -> dic
         origin = resolve_location(origin_query, locations)
     except Exception as exc:  # noqa: BLE001 - verification must continue through partial setup.
         errors.append(f"origin: {compact_error(exc)}")
-        origin = resolve_location("서울 광진구 화양동", locations)
+        origin = resolve_location("대전 서구 둔산동", locations)
 
     try:
         destination = resolve_location(destination_query, locations)
     except Exception as exc:  # noqa: BLE001
         errors.append(f"destination: {compact_error(exc)}")
-        destination = resolve_location("gangnam", locations)
+        destination = resolve_location("dunsan", locations)
 
     route = build_commute_route(origin, destination, provider)
     return {

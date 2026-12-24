@@ -359,7 +359,8 @@ def nearest_center(apartment: dict) -> dict | None:
         "hours": CENTER_HOURS,
         "service": "공인중개사(안전계약 컨설턴트)가 등기부등본·건축물대장 함께 검토",
         "note": "상담은 참고용 · 법적 책임 없음",
-        "reserveUrl": "https://www.khug.or.kr/jeonse/web/s04/s040604.jsp",
+        # 온라인 예약은 서울센터만 된다. 나머지는 전화 예약이라 센터 안내 페이지로 보낸다(HUG 안내, 2026-12-24 확인).
+        "reserveUrl": "https://www.khug.or.kr/jeonse/web/s04/" + ("s040604.jsp" if best["name"].startswith("서울") else "s040005.jsp"),
     }
 
 
@@ -401,6 +402,8 @@ if __name__ == "__main__":
     assert nearest_center(seoul)["name"].startswith("서울"), nearest_center(seoul)
     busan = {**seoul, "lat": 35.18, "lng": 129.07}
     assert nearest_center(busan)["name"].startswith("부산")
+    daejeon = nearest_center({**seoul, "lat": 36.35, "lng": 127.38})
+    assert daejeon["name"].startswith("대전") and daejeon["reserveUrl"].endswith("s040005.jsp"), daejeon
     assert nearest_center({"name": "x"}) is None
 
     villa = blind_spots({"category": "연립주택", "households": 20, "approvalDate": "1998-01-01"})

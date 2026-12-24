@@ -8,7 +8,7 @@ MoveValue는 현재 외부 패키지 없는 Python 표준 라이브러리 API �
 flowchart TB
     User["사용자<br/>청년·신혼부부·직장인·정책 담당자"]
     Service["MoveValue<br/>주거-이동 통합 생활권 추천 서비스"]
-    OpenData["공공데이터<br/>서울시 전월세·공동주택·SOC·안전환경"]
+    OpenData["공공데이터<br/>대전 전월세·공동주택·SOC·치안시설"]
     RouteApis["외부 경로/주소 API<br/>Kakao Local · ODsay · TMAP"]
     GovBiz["B2G/B2B 활용처<br/>정책 리포트 · 데이터 API · 주거 상담"]
 
@@ -32,14 +32,14 @@ flowchart LR
         Router["movevalue_api.py<br/>HTTP Router"]
         Recommend["Recommendation Engine<br/>예산·통근·SOC·안전환경 점수"]
         Route["Route Adapters<br/>Kakao / ODsay / TMAP / Fallback"]
-        Apt["Apartment Layer Adapter<br/>OpenAptInfo / Snapshot"]
+        Apt["Apartment Layer Adapter<br/>Daejeon Snapshot"]
         Price["Real Estate Price Adapter<br/>MOLIT live / Fallback"]
         Property["Property Model<br/>가격·위험 신호·AI Agent"]
     end
 
     subgraph Data["Local Data"]
-        Areas["areas.actual.json<br/>생활권 9개 + 전월세 집계"]
-        AptSnapshot["apartments.seoul.snapshot.json<br/>단지 레이어 폴백"]
+        Areas["areas.actual.json<br/>생활권 50개 + 전월세 집계"]
+        AptSnapshot["apartments.daejeon.snapshot.json<br/>단지 레이어"]
     end
 
     subgraph Build["Offline Build Scripts"]

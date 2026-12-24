@@ -20,12 +20,12 @@
 - 아파트 지도 레이어: [api/apartment_adapters.py](../api/apartment_adapters.py)
 - 부동산 상세/AI 모델: [api/property_model.py](../api/property_model.py), [api/property_adapters.py](../api/property_adapters.py)
 - 데이터셋 생성: [scripts/build_real_dataset.py](../scripts/build_real_dataset.py), [scripts/movevalue_adapters.py](../scripts/movevalue_adapters.py), [scripts/build_apartment_snapshot.py](../scripts/build_apartment_snapshot.py)
-- 런타임 데이터: [data/areas.actual.json](../data/areas.actual.json), [data/apartments.seoul.snapshot.json](../data/apartments.seoul.snapshot.json)
+- 런타임 데이터: [data/areas.actual.json](../data/areas.actual.json), [data/apartments.daejeon.snapshot.json](../data/apartments.daejeon.snapshot.json)
 
 ## 아키텍처 원칙
 
-1. **실데이터 우선**: 서울시 2025 전월세 실거래 집계와 서울시 공동주택 단지정보를 우선 사용한다.
-2. **키 없는 환경 폴백**: Kakao, ODsay, TMAP, 서울 열린데이터 API 키가 없어도 심사·데모가 동작해야 한다.
+1. **실데이터 우선**: 2025년 대전 전월세 신고 자료 집계와 한국부동산원 단지 정보를 우선 사용한다.
+2. **키 없는 환경 폴백**: Kakao, ODsay, TMAP API 키가 없어도 심사·데모가 동작해야 한다.
 3. **데이터 진실성 표시**: 화면과 문서에서 `실데이터`, `추정`, `폴백`, `연계 예정`을 구분한다.
 4. **API-UI 분리**: iOS/SwiftUI 확장을 위해 웹 UI는 API 응답만 소비하고, 추천·경로·부동산 상세 로직은 서버 모듈에 둔다.
 5. **공공데이터 안전성**: 원천 대용량 데이터는 `data/raw/`에만 보관하고 Git에는 커밋하지 않는다.
@@ -37,12 +37,12 @@ flowchart LR
     User["사용자"] --> Browser["MoveValue Web Dashboard"]
     Browser --> API["Python API Server"]
     API --> Areas["data/areas.actual.json"]
-    API --> Apartments["data/apartments.seoul.snapshot.json"]
+    API --> Apartments["data/apartments.daejeon.snapshot.json"]
     API --> RouteAdapters["Kakao / ODsay / TMAP Adapters"]
     API --> PropertyModel["Property Detail / Risk / AI Rules"]
     Builders["Dataset Build Scripts"] --> Areas
     Builders --> Apartments
-    PublicData["서울시·국토교통부·VWorld 공공데이터"] --> Builders
+    PublicData["국토교통부·부동산원·경찰청·OSM 공개 자료"] --> Builders
     RouteAdapters -. "환경변수 키 있을 때" .-> ExternalRoute["외부 지도·경로 API"]
 ```
 

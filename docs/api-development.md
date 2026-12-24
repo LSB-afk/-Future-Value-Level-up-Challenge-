@@ -17,7 +17,6 @@ export KAKAO_REST_API_KEY="카카오 REST API 키"
 export ODSAY_API_KEY="ODsay API 키"
 export TMAP_APP_KEY="TMAP 대중교통 appKey"
 export TMAP_GENERAL_APP_KEY="TMAP 일반 appKey"
-export SEOUL_OPEN_API_KEY="서울 열린데이터광장 인증키"
 export MOLIT_SERVICE_KEY="공공데이터포털 일반 인증키"
 python3 api/movevalue_api.py --port 5173
 ```
@@ -25,45 +24,45 @@ python3 api/movevalue_api.py --port 5173
 실제 키가 주입됐는지, 어느 항목이 live API이고 어느 항목이 폴백인지 한 번에 확인하는 검증 스크립트도 제공한다. 이 스크립트는 키 값을 출력하지 않는다.
 
 ```bash
-KAKAO_REST_API_KEY=... ODSAY_API_KEY=... TMAP_APP_KEY=... TMAP_GENERAL_APP_KEY=... SEOUL_OPEN_API_KEY=... MOLIT_SERVICE_KEY=... \
+KAKAO_REST_API_KEY=... ODSAY_API_KEY=... TMAP_APP_KEY=... TMAP_GENERAL_APP_KEY=... MOLIT_SERVICE_KEY=... \
   python3 scripts/verify_live_integrations.py
 ```
 
 ## 데이터 파이프라인
 
-`scripts/build_real_dataset.py`는 서울시 열린데이터광장의 `서울시 부동산 전월세가 정보` 2025년 파일을 내려받고, 15~85㎡ 거래를 생활권 법정동 기준으로 집계한다. 통근시간, 생활 SOC, 안전·환경은 `scripts/movevalue_adapters.py`의 어댑터가 채운다.
+`scripts/build_real_dataset.py`는 국토교통부 실거래가 공개시스템의 2025년 대전 전월세 파일을 내려받고, 15~85㎡ 거래를 생활권 법정동 기준으로 집계한다. 통근시간, 생활 SOC, 치안시설·공원은 `scripts/movevalue_adapters.py`가 채운다. 생활권 중심을 단지 위치로 계산하므로 `scripts/build_apartment_snapshot.py`를 먼저 실행한다.
 
 ```bash
 python3 scripts/build_real_dataset.py
 ```
 
-산출물은 `data/areas.actual.json`이며, 원천 ZIP은 `data/raw/`에 보관한다. `data/raw/`는 용량과 원천 데이터 재배포 이슈를 줄이기 위해 Git에서 제외한다.
+산출물은 `data/areas.actual.json`이며, 원천 파일은 `data/raw/daejeon/`에 보관한다. `data/raw/`는 용량과 원천 데이터 재배포 이슈를 줄이기 위해 Git에서 제외한다.
 
-통근시간은 `ODSAY_API_KEY` 또는 `MOVEVALUE_ODSAY_API_KEY`가 설정되어 있으면 대중교통 경로 API를 호출하고, 키가 없거나 호출이 실패한 목적지는 기존 검증 테이블로 폴백한다.
+통근시간은 `ODSAY_API_KEY` 또는 `MOVEVALUE_ODSAY_API_KEY`가 설정되어 있으면 대중교통 경로 API를 호출하고, 키가 없거나 호출이 실패한 목적지는 직선거리로 추정한다.
 
 ```bash
 ODSAY_API_KEY=발급키 python3 scripts/build_real_dataset.py
 ```
 
-생활 SOC는 병의원·학교·공원 좌표 스냅샷을 생활권 대표역 기준 반경 1.6km로 집계해 `serviceScore`, `socSummary`, `evidence.socCounts`에 저장한다. 안전·환경은 치안시설·CCTV 집계점·도시대기 측정망·공원 접근성을 반경 1.8km 기준으로 결합해 `safetyScore`, `carbonScore`, `safetyEnvSummary`, `evidence.safetyEnvCounts`에 저장한다.
+생활 SOC는 병원급 의료기관·초중고·공원 좌표를 생활권 중심 기준 반경 1.6km로 집계해 `serviceScore`, `socSummary`, `evidence.socCounts`에 저장한다. 치안시설과 공원은 반경 1.8km로 집계해 `safetyEnvSummary`, `evidence.safetyEnvCounts`에 저장한다. 대전 CCTV와 대기질은 자료를 연결하지 않아 `null`로 둔다.
 
-주거 데이터는 생활권별 중앙값뿐 아니라 `rentExamples`도 만든다. 각 생활권은 월세 중앙값에 가까운 월세 예시 3건과 전세 중앙값에 가까운 전세 예시 1건을 포함하며, 상세 지번·건물명 없이 계약월·법정동·면적·보증금·월세·건물용도·층만 제공한다.
+주거 데이터는 생활권별 중앙값뿐 아니라 `rentExamples`도 만든다. 각 생활권은 월세 중앙값에 가까운 월세 예시 최대 3건과 전세 중앙값에 가까운 전세 예시 1건을 포함하며, 지번·건물명·도로명 없이 계약월·법정동·면적·보증금·월세·주택유형·층만 제공한다.
 
 웹 실행 중 사용자가 입력하는 집/회사 경로 검증은 `api/route_adapters.py`가 담당한다. 이 런타임 어댑터는 Kakao 주소 검색, ODsay 대중교통 경로, TMAP 대중교통 경로, 거리 기반 폴백을 같은 응답 형식으로 정규화한다.
 
-서울 아파트 단지 지도 레이어는 `api/apartment_adapters.py`가 담당한다. `SEOUL_OPEN_API_KEY`가 있으면 서울 열린데이터광장 `OpenAptInfo` 전체 단지를 live API로 불러오고, 키가 없거나 호출에 실패하면 `data/apartments.seoul.snapshot.json`으로 폴백한다. 현재 커밋된 스냅샷은 sample 키 제한으로 2,876건 중 5건 미리보기만 포함한다.
+대전 아파트 단지 지도 레이어는 `api/apartment_adapters.py`가 담당한다. `data/apartments.daejeon.snapshot.json`을 읽으며 API 키가 필요 없다. 스냅샷은 한국부동산원 단지 식별정보에 상가정보와 OpenStreetMap의 좌표를 붙여 만든다. 1,068곳 중 1,047곳을 담았고, 이 중 288곳은 같은 도로의 건물번호로 추정한 대략 위치(`coordinatePrecision: street`)다.
 
 ```bash
-SEOUL_OPEN_API_KEY=발급키 python3 scripts/build_apartment_snapshot.py
+python3 scripts/build_apartment_snapshot.py
 ```
 
-부동산 상세 대시보드는 `api/property_model.py`, `api/property_adapters.py`, `api/real_estate_price_adapters.py`가 담당한다. OpenAptInfo 실데이터 필드와 서울시 2025 전월세 생활권 집계를 결합해 단지 상세, 가격 추정, 전세 위험 신호, AI 요약을 생성한다. `MOLIT_SERVICE_KEY`, `MOLIT_APT_TRADE_KEY`, `MOLIT_APT_RENT_KEY`, `PUBLIC_DATA_API_KEY` 중 사용 가능한 키가 있으면 국토교통부 아파트 매매·전월세 실거래가 API를 법정동 코드와 계약년월로 호출해 단지명 매칭 가격을 live 보정한다. 키가 없거나 최근 9개월 내 매칭 기록이 없으면 기존 생활권 기반 추정값을 유지하고, 상세 화면의 `가격 API 연계 상태`에 폴백 사유를 표시한다. 공동주택 공시가격은 PNU/공시가격 식별자 매핑 전 단계라 키 감지만 표시하고 값은 추정으로 유지한다.
+부동산 상세 대시보드는 `api/property_model.py`, `api/property_adapters.py`, `api/real_estate_price_adapters.py`가 담당한다. 단지 기본 정보와 2025년 대전 전월세 생활권 집계를 결합해 단지 상세, 가격 추정, 전세 위험 신호, AI 요약을 생성한다. `MOLIT_SERVICE_KEY`, `MOLIT_APT_TRADE_KEY`, `MOLIT_APT_RENT_KEY`, `PUBLIC_DATA_API_KEY` 중 사용 가능한 키가 있으면 국토교통부 아파트 매매·전월세 실거래가 API를 법정동 코드와 계약년월로 호출해 단지명 매칭 가격을 live 보정한다. 키가 없거나 최근 9개월 내 매칭 기록이 없으면 기존 생활권 기반 추정값을 유지하고, 상세 화면의 `가격 API 연계 상태`에 폴백 사유를 표시한다. 공동주택 공시가격은 PNU/공시가격 식별자 매핑 전 단계라 키 감지만 표시하고 값은 추정으로 유지한다.
 
 ## 엔드포인트
 
 ### `GET /api/health`
 
-데이터 파일 로딩 상태, 후보 생활권 수, 경로·주소·서울 열린데이터·국토교통부 가격 API 키 설정 여부를 확인한다. 키 값은 반환하지 않고 `true/false`만 반환한다.
+데이터 파일 로딩 상태, 후보 생활권 수, 경로·주소·국토교통부 가격 API 키 설정 여부를 확인한다. 키 값은 반환하지 않고 `true/false`만 반환한다.
 
 ### `GET /api/areas`
 
@@ -75,7 +74,7 @@ SEOUL_OPEN_API_KEY=발급키 python3 scripts/build_apartment_snapshot.py
 | --- | --- |
 | `rentExamples` | 생활권 안의 실제 전월세 공개파일 기반 후보 거래 예시 |
 | `socSummary` | 병원·학교·공원 반경 집계 |
-| `safetyEnvSummary` | 치안시설·CCTV·대기측정망·공원 접근성 집계 |
+| `safetyEnvSummary` | 치안시설·공원 집계. CCTV와 대기질은 대전 자료가 없어 `null` |
 | `representativeAddress` | 통근 루트 검증 기본값으로 쓰는 생활권 대표 주소 |
 
 ### `GET /api/recommendations`
@@ -87,21 +86,21 @@ SEOUL_OPEN_API_KEY=발급키 python3 scripts/build_apartment_snapshot.py
 | 이름 | 예시 | 설명 |
 | --- | --- | --- |
 | `budget` | `70` | 월 주거 예산, 만원 단위 |
-| `destination` | `gangnam` | 주요 목적지. `gangnam`, `yeouido`, `seoulStation`, `digital`, `pangyo` 지원 |
-| `persona` | `single` | 가구 유형. `single`, `commuter`, `newlywed`, `senior` 지원 |
+| `destination` | `dunsan` | 주요 목적지. `dunsan`(둔산·시청), `daejeonStation`(대전역·원도심), `daedeok`(대덕연구단지), `technoValley`(대덕테크노밸리), `yuseong`(유성온천·충남대) 지원 |
+| `persona` | `single` | 가구 유형. `single`, `newlywed`, `family`, `senior` 지원 |
 | `commuteWeight` | `35` | 통근 점수 가중치 |
 | `costWeight` | `30` | 주거비 점수 가중치 |
 | `serviceWeight` | `20` | 생활 SOC 점수 가중치 |
-| `safetyWeight` | `15` | 안전·환경 점수 가중치 |
-| `limit` | `9` | 반환 개수 (기본 8, 웹앱은 지도 마커 9개를 위해 9 요청) |
+| `safetyWeight` | `15` | 공원 접근성 점수 가중치. 이름은 예전 값을 그대로 쓴다 |
+| `limit` | `9` | 반환 개수 (기본 8, 웹앱은 9 요청) |
 
 예시:
 
 ```bash
-curl 'http://127.0.0.1:5173/api/recommendations?budget=70&destination=gangnam&persona=single&commuteWeight=35&costWeight=30&serviceWeight=20&safetyWeight=15&limit=9'
+curl 'http://127.0.0.1:5173/api/recommendations?budget=70&destination=dunsan&persona=single&commuteWeight=35&costWeight=30&serviceWeight=20&safetyWeight=15&limit=9'
 ```
 
-응답의 각 결과에는 `reasonText`가 포함된다. 예: `강남 업무지구까지 24분, 월세 중앙값 57만원, 병원 2개·학교 3개·공원 2개, 치안시설 2개·CCTV 62대 근거로 1인 청년에게 예산 내 생활권입니다.`
+응답의 각 결과에는 `reasonText`가 포함된다. 예: `자동차 약 6분 · 탄방·용문 생활권 중앙값 45만원`
 
 ### `GET /api/geocode`
 
@@ -111,7 +110,7 @@ curl 'http://127.0.0.1:5173/api/recommendations?budget=70&destination=gangnam&pe
 
 | 이름 | 예시 | 설명 |
 | --- | --- | --- |
-| `query` | `서울 광진구 화양동` | 후보 생활권명, 역명, 목적지명, 대표 주소, 상세 주소, 또는 `37.5405,127.0692` 좌표 |
+| `query` | `대전 유성구 봉명동` | 후보 생활권명, 역명, 목적지명, 대표 주소, 상세 주소, 또는 `36.3514,127.3866` 좌표 |
 
 동작:
 
@@ -122,7 +121,7 @@ curl 'http://127.0.0.1:5173/api/recommendations?budget=70&destination=gangnam&pe
 예시:
 
 ```bash
-curl 'http://127.0.0.1:5173/api/geocode?query=서울%20광진구%20화양동'
+curl 'http://127.0.0.1:5173/api/geocode?query=대전%20유성구%20봉명동'
 ```
 
 ### `GET /api/commute-route`
@@ -133,9 +132,9 @@ curl 'http://127.0.0.1:5173/api/geocode?query=서울%20광진구%20화양동'
 
 | 이름 | 예시 | 설명 |
 | --- | --- | --- |
-| `origin` | `서울 광진구 화양동` | 집 위치. 주소, 후보 생활권명, 역명, 좌표 가능 |
-| `destination` | `gangnam` | 기본 목적지 ID. `gangnam`, `yeouido`, `seoulStation`, `digital`, `pangyo` 지원 |
-| `destinationQuery` | `서울 강남구 테헤란로 ...` | 회사 주소 또는 좌표. 있으면 기본 목적지 대신 사용 |
+| `origin` | `대전 유성구 봉명동` | 집 위치. 주소, 후보 생활권명, 역명, 좌표 가능 |
+| `destination` | `dunsan` | 기본 목적지 ID. `dunsan`, `daejeonStation`, `daedeok`, `technoValley`, `yuseong` 지원 |
+| `destinationQuery` | `대전 서구 둔산로 ...` | 회사 주소 또는 좌표. 있으면 기본 목적지 대신 사용 |
 | `provider` | `auto` | `auto`, `odsay`, `tmap` |
 
 응답 핵심 필드:
@@ -154,32 +153,32 @@ curl 'http://127.0.0.1:5173/api/geocode?query=서울%20광진구%20화양동'
 예시:
 
 ```bash
-curl 'http://127.0.0.1:5173/api/commute-route?origin=서울%20광진구%20화양동&destinationQuery=서울%20강남구%20역삼동&provider=auto'
+curl 'http://127.0.0.1:5173/api/commute-route?origin=대전%20유성구%20봉명동&destinationQuery=대전%20서구%20둔산동&provider=auto'
 ```
 
 ### `GET /api/apartments`
 
-서울시 공동주택 아파트 정보 기반 지도 레이어를 반환한다. 지도 화면은 현재 지도 bounds와 zoom을 넘겨 받아 단지 개별 마커 또는 클러스터 마커를 렌더링한다.
+대전 아파트 단지 지도 레이어를 반환한다. 지도 화면은 현재 지도 bounds와 zoom을 넘겨 받아 단지 개별 마커 또는 클러스터 마커를 렌더링한다.
 
 쿼리 파라미터:
 
 | 이름 | 예시 | 설명 |
 | --- | --- | --- |
-| `bounds` | `37.45,126.80,37.70,127.18` | `south,west,north,east` 순서의 지도 화면 범위 |
+| `bounds` | `36.20,127.25,36.50,127.56` | `south,west,north,east` 순서의 지도 화면 범위 |
 | `zoom` | `11` | Leaflet 현재 줌. 낮은 줌에서는 클러스터링 |
 | `cluster` | `true` | `false`이면 개별 단지만 반환 |
 | `limit` | `5000` | 반환 전 필터링 최대 건수 |
-| `district` | `송파구` | 선택 자치구만 필터링 |
-| `q` | `파인타운` | 단지명·주소·동 검색 |
+| `district` | `유성구` | 선택한 구만 필터링 |
+| `q` | `크로바` | 단지명·주소·동 검색 |
 
 응답 핵심 필드:
 
 | 필드 | 설명 |
 | --- | --- |
-| `meta.sourceMode` | `live_api`, `snapshot`, `snapshot_fallback` |
-| `meta.complete` | 전체 데이터 여부. 현재 sample 스냅샷은 `false` |
-| `meta.totalRecords` | 공식 API가 알려준 총 단지 수 |
-| `meta.availableRecords` | 현재 서버가 좌표와 함께 보유한 단지 수 |
+| `meta.sourceMode` | `snapshot` |
+| `meta.complete` | 전체 데이터 여부. 현재 스냅샷은 `true` |
+| `meta.totalRecords` | 원천 자료의 대전 단지 수(1,068) |
+| `meta.availableRecords` | 좌표와 함께 보유한 단지 수(1,047) |
 | `features[].type` | `apartment` 또는 `cluster` |
 | `features[].households` | 단지 또는 클러스터 총 세대수 |
 | `features[].pricePreview` | 지도 라벨용 추정 매매가, 전세가율, 위험 신호 등급, 목적지 기준 통근시간 |
@@ -187,7 +186,7 @@ curl 'http://127.0.0.1:5173/api/commute-route?origin=서울%20광진구%20화양
 예시:
 
 ```bash
-curl 'http://127.0.0.1:5173/api/apartments?bounds=37.45,126.80,37.70,127.18&zoom=11&cluster=true'
+curl 'http://127.0.0.1:5173/api/apartments?bounds=36.20,127.25,36.50,127.56&zoom=11&cluster=true'
 ```
 
 ### `GET /api/property-detail`
@@ -198,8 +197,8 @@ curl 'http://127.0.0.1:5173/api/apartments?bounds=37.45,126.80,37.70,127.18&zoom
 
 | 이름 | 예시 | 설명 |
 | --- | --- | --- |
-| `id` | `A15275101` | OpenAptInfo 단지 ID |
-| `q` | `개봉건영` | 단지명·주소 검색. `id`가 없을 때 사용 |
+| `id` | `30170100011669` | 한국부동산원 단지 고유번호 |
+| `q` | `수정타운` | 단지명·주소 검색. `id`가 없을 때 사용 |
 
 응답 핵심 필드:
 
@@ -220,7 +219,7 @@ curl 'http://127.0.0.1:5173/api/apartments?bounds=37.45,126.80,37.70,127.18&zoom
 예시:
 
 ```bash
-curl 'http://127.0.0.1:5173/api/property-detail?id=A15275101'
+curl 'http://127.0.0.1:5173/api/property-detail?id=30170100011669'
 ```
 
 ### `GET /api/property-agent`
@@ -231,20 +230,20 @@ curl 'http://127.0.0.1:5173/api/property-detail?id=A15275101'
 
 | 이름 | 예시 | 설명 |
 | --- | --- | --- |
-| `id` | `A15275101` | OpenAptInfo 단지 ID |
+| `id` | `30170100011669` | 한국부동산원 단지 고유번호 |
 | `question` | `비슷한 가격대의 더 안전한 지역을 찾아줘` | 사용자 질문 |
 
 예시:
 
 ```bash
-curl 'http://127.0.0.1:5173/api/property-agent?id=A15275101&question=비슷한%20가격대의%20더%20안전한%20지역을%20찾아줘'
+curl 'http://127.0.0.1:5173/api/property-agent?id=30170100011669&question=비슷한%20가격대의%20더%20안전한%20지역을%20찾아줘'
 ```
 
 응답은 `agent.answer`, `agent.basis`, `agent.basisGroups`, `agent.suggestedComparisons`, `agent.disclaimer`를 포함한다. `basisGroups`는 가격 근거, 통근 근거, 위험 근거, 생활권 근거, 확인 필요 서류로 나뉘며, 전세 위험 신호 결과는 법적 판정이 아니라 계약 전 확인 체크리스트로 표현한다.
 
 ## 지도 구현과 제공자 교체
 
-웹앱 지도는 API 키가 필요 없는 **Leaflet 1.9.4 + OpenStreetMap 타일**을 사용한다. 구현 위치는 `app/app.js`의 `initializeLeafletMap()`이며, 타일 레이어 한 줄만 바꾸면 다른 제공자로 교체할 수 있다. 서울 아파트 단지 레이어는 별도 `apartmentLayer`에 그려지므로, 지도 제공자를 바꿔도 `/api/apartments` 응답 구조는 유지할 수 있다.
+웹앱 지도는 API 키가 필요 없는 **Leaflet 1.9.4 + OpenStreetMap 타일**을 사용한다. 구현 위치는 `app/app.js`의 `initializeLeafletMap()`이며, 타일 레이어 한 줄만 바꾸면 다른 제공자로 교체할 수 있다. 대전 아파트 단지 레이어는 별도 `apartmentLayer`에 그려지므로, 지도 제공자를 바꿔도 `/api/apartments` 응답 구조는 유지할 수 있다.
 
 - **VWorld**: `L.tileLayer("https://api.vworld.kr/req/wmts/1.0.0/{API_KEY}/Base/{z}/{y}/{x}.png")` — 국토교통부 제공, 발급 키 필요. 공공 서비스 신뢰도 측면에서 1순위 교체 후보.
 - **카카오/네이버 지도**: 자체 JS SDK를 사용하므로 Leaflet 마커 로직을 SDK 마커 API로 옮겨야 한다. `renderLeafletMap()`의 마커 데이터(좌표·점수·선택 상태)는 그대로 재사용 가능하다.
@@ -254,10 +253,10 @@ API 키가 필요한 제공자는 키를 코드에 하드코딩하지 않고 환
 
 ## 확장 방향
 
-- 교통: 현재는 ODsay/TMAP 경로 API 어댑터와 집-회사 통근 루트 검증 UI를 구현했다. API 키가 없으면 주요 업무지구별 통근시간 테이블 또는 거리 기반 폴백으로 동작한다. 배포 단계에서는 키 운영, 호출 캐시, 혼잡도, 첫차·막차, GTFS 기반 라우팅 옵션을 추가한다.
-- 생활 SOC: 현재는 병의원·학교·공원 좌표 스냅샷 반경 집계다. 다음 단계에서는 서울 열린데이터광장 API 키 기반 전체 자동 갱신과 편의시설 카테고리 확장을 추가한다.
-- 안전·환경: 현재는 치안시설·CCTV 집계점·도시대기 측정망·공원 접근성 스냅샷 기반이다. 다음 단계에서는 원천 API 자동 갱신, 행정동 전체 커버리지, 범죄안전지수·녹지율 보정치를 추가한다.
-- 주거: 현재는 서울시 2025 전월세 파일 기반 중앙값과 후보 거래 예시를 제공한다. 다음 단계에서는 월별 증분 갱신과 국토교통부 실거래가 API를 병행한다.
-- 주거 지도 레이어: 현재는 서울시 공동주택 아파트 정보 단지 좌표를 표시한다. `SEOUL_OPEN_API_KEY`가 없으면 sample 제한 스냅샷으로 동작하며, 운영 단계에서는 전체 단지 갱신 배치와 건축물대장·공간데이터 기반 건물 폴리곤 타일을 검토한다.
+- 교통: 현재는 ODsay/TMAP 경로 API 어댑터와 집-회사 통근 루트 검증 UI를 구현했다. API 키가 없으면 직선거리 추정으로 동작한다. 배포 단계에서는 키 운영, 호출 캐시, 혼잡도, 첫차·막차, GTFS 기반 라우팅 옵션을 추가한다.
+- 생활 SOC: 현재는 병의원·학교·공원 좌표 스냅샷 반경 집계다. 다음 단계에서는 단지별 거리 계산과 편의시설 카테고리 확장을 추가한다.
+- 안전·환경: 현재는 지구대·파출소와 공원 집계만 있다. 다음 단계에서는 대전 CCTV와 대기질 자료를 연결한다.
+- 주거: 현재는 2025년 대전 전월세 신고 자료 기반 중앙값과 후보 거래 예시를 제공한다. 다음 단계에서는 월별 증분 갱신과 국토교통부 실거래가 API를 병행한다.
+- 주거 지도 레이어: 현재는 대전 아파트 단지 스냅샷을 표시한다. 운영 단계에서는 갱신 배치와 건축물대장·공간데이터 기반 건물 폴리곤 타일을 검토한다.
 - 클라이언트: iOS Swift 앱은 `/api/areas`와 `/api/recommendations`를 그대로 소비하는 구조로 확장한다.
 - 수익화: 부동산·교통 플랫폼에는 추천 점수 API, 지자체에는 생활권 취약지 리포트 API로 제공한다.

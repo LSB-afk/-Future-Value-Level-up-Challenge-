@@ -49,7 +49,7 @@ WEB_SEARCH_DOMAINS = [
     "khug.or.kr",  # HUG 주택도시보증공사
     "law.go.kr",  # 국가법령정보센터
     "iros.go.kr",  # 인터넷등기소
-    "seoul.go.kr",  # 서울시 (전월세 지원센터)
+    "daejeon.go.kr",  # 대전시 (전세피해·주거계약 상담)
 ]
 WEB_SEARCH_TOOL = {
     "type": "web_search_20250305",
@@ -205,10 +205,11 @@ def auto_facts(question: str, context: str, facts: dict, trace: list | None = No
     # 등기부 열람일은 '열람'·'등기'와 붙어 나온 완전한 날짜만 쓴다(입주일·계약일을 열람일로 오인하지 않게).
     seen = re.search(r"(\d{4}\D{1,3}\d{1,2}\D{1,3}\d{1,2}일?)\s*(?:에\s*)?(?:등기부?를?\s*)?열람", text)
     registry_date = _iso_date(seen.group(1)) if seen else ""
+    place = text.replace("서울보증", "")  # SGI서울보증은 기관 이름이다.
     try:
         calls = []
         if re.search(r"소액임차|최우선변제", text) and "deposit_priority" not in facts:
-            calls.append(("deposit_priority", {"deposit": deposit, "region": "서울" if "서울" in text else "",
+            calls.append(("deposit_priority", {"deposit": deposit, "region": "서울" if "서울" in place else "광역시" if "대전" in place else "",
                                                "housing_type": "multi" if "다가구" in text else "",
                                                "apartment_id": apartment_id,
                                                "mortgage_max": mortgage or ("없음" if "근저당 없" in text else "")}))
@@ -253,7 +254,7 @@ HANDOFF_WORDS = ["센터", "상담", "변호사", "법률", "전문가", "법무
 HANDOFF_NOTE = (
     "\n\n혼자 판단하기 어려운 상황이면 계약금을 보내기 전에 전세피해 및 예방지원센터 상담을 받아 보세요. "
     "계약 예정자도 등기부 권리관계 분석과 계약서 문구 검토를 상담받을 수 있습니다. "
-    "(서울센터는 온라인 예약 https://www.khug.or.kr/jeonse/web/s04/s040604.jsp , 그 밖의 센터는 전화 예약: "
+    "(대전센터: 중구 중앙로 101 옛 충남도청사 본관 2층, 전화 예약 042-270-6536 · 전국 센터: "
     "https://www.khug.or.kr/jeonse/web/s04/s040005.jsp)"
 )
 
@@ -459,6 +460,7 @@ def tool_safer_alternatives(apartment_id: str, limit: int = 5) -> str:
 
 def tool_commute_route(apartment_id: str, destination: str, transport_mode: str = "transit") -> str:
     """단지에서 목적지까지의 통근 경로(소요시간, 환승, 요금)를 돌려준다."""
+    from movevalue_api import known_locations  # 위에서 가져오면 순환 import가 된다.
     from route_adapters import build_commute_route, resolve_location
 
     try:
@@ -468,43 +470,25 @@ def tool_commute_route(apartment_id: str, destination: str, transport_mode: str 
 
     origin = {"label": detail["name"], "lat": detail["lat"], "lng": detail["lng"], "source": "apartment"}
     try:
-        target = resolve_location(str(destination), _known_locations())
+        target = resolve_location(str(destination), known_locations())
     except ValueError as exc:
         return json.dumps({"error": f"목적지 해석 실패: {exc}"}, ensure_ascii=False)
 
     route = build_commute_route(origin, target, "tmap", str(transport_mode))
+    summary = route.get("summary") or {}
     return json.dumps(
         {
             "origin": detail["name"],
             "destination": target.get("label"),
-            "totalMinutes": route.get("totalMinutes"),
-            "transfers": route.get("transfers"),
-            "walkMeters": route.get("walkMeters"),
-            "fare": route.get("fare"),
-            "sourceMode": route.get("sourceMode"),
+            "totalMinutes": summary.get("totalMinutes"),
+            "transfers": summary.get("transferCount"),
+            "walkMeters": summary.get("totalWalkMeters"),
+            "fare": summary.get("fare"),
+            "sourceMode": route.get("mode"),
+            "notice": route.get("notice"),
         },
         ensure_ascii=False,
     )
-
-
-def _known_locations() -> dict:
-    # movevalue_api.known_locations를 쓰면 순환 import가 되므로 생활권만으로 최소 집합을 만든다.
-    from property_model import load_areas
-
-    locations: dict = {}
-    for area in load_areas():
-        key = str(area.get("name") or "")
-        if not key:
-            continue
-        locations[key] = {
-            "label": area.get("name"),
-            "address": area.get("representativeAddress") or area.get("name"),
-            "name": area.get("name"),
-            "station": area.get("station"),
-            "lat": area.get("lat"),
-            "lng": area.get("lng"),
-        }
-    return locations
 
 
 def parse_money_10k(value) -> float | None:
@@ -880,7 +864,7 @@ TOOL_SCHEMAS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "찾을 내용 (예: '신탁등기 수탁자 동의', '서울 소액임차인 최우선변제')"},
+                "query": {"type": "string", "description": "찾을 내용 (예: '신탁등기 수탁자 동의', '광역시 소액임차인 최우선변제')"},
                 "k": {"type": "integer", "description": "결과 수 (기본 4, 최대 6)"},
             },
             "required": ["query"],
@@ -1216,7 +1200,7 @@ if __name__ == "__main__":
         for field in schema["input_schema"]["required"]:
             assert field in schema["input_schema"]["properties"], (schema["name"], field)
 
-    found = json.loads(tool_lookup_apartment("논현동부센트레빌"))
+    found = json.loads(tool_lookup_apartment("수정타운"))
     assert found.get("id"), found
     apartment_id = found["id"]
 
@@ -1232,8 +1216,9 @@ if __name__ == "__main__":
     alternatives = json.loads(tool_safer_alternatives(apartment_id, limit=3))
     assert len(alternatives["alternatives"]) <= 3
 
-    route = json.loads(tool_commute_route(apartment_id, "강남 업무지구"))
-    assert route.get("totalMinutes", 0) > 0 or route.get("error"), route
+    for place in ("둔산·시청", "유성온천역"):
+        route = json.loads(tool_commute_route(apartment_id, place))
+        assert route.get("totalMinutes", 0) > 0 and route["destination"] == place, route
 
     # 사용자가 말한 금액 그대로 → 만원 단위
     for raw, expected in {"3억": 30000, "8억 5천": 85000, "1.8억": 18000, "6천만 원": 6000, "30000": 30000,
@@ -1289,6 +1274,12 @@ if __name__ == "__main__":
     auto: dict = {}
     auto_facts("서울에서 보증금 6천만 원인데 소액임차인 최우선변제 받을 수 있어?", "", auto)
     assert "1억 6,500만원" in auto["deposit_priority"]["smallTenant"]["note"], auto
+    auto = {}
+    auto_facts("대전에서 보증금 6천만 원인데 소액임차인 최우선변제 받을 수 있어?", "", auto)
+    assert "8,500만원" in auto["deposit_priority"]["smallTenant"]["note"], auto
+    auto = {}
+    auto_facts("대전에서 SGI서울보증 가입하려는데 보증금 6천만 원이면 소액임차인이야?", "", auto)
+    assert "8,500만원" in auto["deposit_priority"]["smallTenant"]["note"], auto
     auto = {}
     auto_facts("보증금 5억에 근저당 3억이면 깡통이야?", f"현재 단지 (id: {apartment_id})", auto)
     assert "열람일" in auto.get("jeonse_verdict_check", {}).get("holdDetail", ""), auto

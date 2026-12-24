@@ -819,7 +819,7 @@ if __name__ == "__main__":
     today = date(2026, 10, 30)
     # 시연 예시: 사용자가 직접 입력한 값만 있는 아파트. 위험 신호는 없지만 핵심 근거가 없어 '확인 필요'다.
     typed = {
-        "property": {"housingType": "apartment", "address": "서울 예시구"},
+        "property": {"housingType": "apartment", "address": "대전 예시구"},
         "deposit10k": 42000,
         "price": {"basis": "market", "value10k": 90000, "official10k": 63000, "source": "input"},
         "registry": {"source": "input", "issuedAt": "2026-10-28", "mortgageMax10k": 12000, "trust": "no",

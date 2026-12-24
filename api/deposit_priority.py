@@ -58,8 +58,11 @@ def money(value_10k: float | None) -> str:
 
 
 def region_from_address(address: str) -> str | None:
-    """서울만 주소로 확정한다. 다른 지역은 과밀억제권역 여부가 시·군마다 달라 사용자에게 묻는다."""
-    return "seoul" if str(address or "").startswith(("서울", "서울특별시")) else None
+    """서울·대전만 주소로 확정한다. 다른 지역은 과밀억제권역·군 지역 여부가 시·군마다 달라 사용자에게 묻는다.
+
+    대전은 군 지역이 없는 광역시라 전체가 시행령의 '광역시' 구간이다."""
+    text = str(address or "").strip()
+    return "seoul" if text.startswith("서울") else "metro" if text.startswith("대전") else None
 
 
 def repayment_priority(
@@ -117,7 +120,7 @@ def repayment_priority(
     if mortgage_unknown:
         unknowns.append("근저당 유무·금액·등기일(등기부 을구)")
     if rule is None:
-        small["note"] = "소액임차인 해당 여부 판단에 필요한 값 · 지역(서울 외 지역은 과밀억제권역 여부 확인)"
+        small["note"] = "소액임차인 해당 여부 판단에 필요한 값 · 지역(서울·대전 외 지역은 과밀억제권역 여부 확인)"
         unknowns.append("주택 소재 지역 구분")
     elif deposit10k > rule["cap"]:
         small.update(eligible=False, note=f"{rule['label']} 소액임차인 보증금 상한 {money(rule['cap'])} 초과 → 최우선변제 대상 아님")
@@ -234,6 +237,10 @@ if __name__ == "__main__":
     # 2023-02-21 전 근저당 → 종전 기준이라 보호액을 단정하지 않음
     r = repayment_priority(6000, 30000, "seoul", "2026-03-02", "2026-03-02", [{"amount10k": 12000, "registered": "2022-01-01"}], 0, today=today)
     assert r["smallTenant"]["eligible"] is None and r["smallTenant"]["protected10k"] is None
+    # 대전 보증금 6천만: 광역시 구간(상한 8,500) → 최대 2,800만 최우선
+    assert [region_from_address(a) for a in ("대전광역시 서구 둔산동", "서울 중구", "부산광역시 중구")] == ["metro", "seoul", None]
+    r = repayment_priority(6000, 30000, "metro", "2026-03-02", "2026-03-02", [{"amount10k": 12000, "registered": "2024-05-01"}], 0, today=today)
+    assert r["smallTenant"]["eligible"] is True and r["smallTenant"]["protected10k"] == 2800
     # 상한 초과, 지역 모름
     assert repayment_priority(20000, 50000, "seoul", today=today)["smallTenant"]["eligible"] is False
     r = repayment_priority(6000, 30000, None, today=today)

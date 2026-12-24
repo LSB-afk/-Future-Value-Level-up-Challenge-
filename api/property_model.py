@@ -1,9 +1,9 @@
 """Real-estate detail model for the MoveValue property dashboard.
 
 The model intentionally separates exact public-source fields from prototype
-market estimates. Exact apartment/building fields come from Seoul OpenAptInfo;
-rent/jeonse baselines come from MoveValue's 2025 Seoul rental transaction
-aggregation; sale/public-price fields are deterministic estimates until the
+market estimates. Exact apartment/building fields come from the Korea Real Estate
+Board complex register; rent/jeonse baselines come from the 2025 Daejeon rental
+transaction aggregation; sale/public-price fields are deterministic estimates until the
 MOLIT/PublicData keys are connected.
 """
 
@@ -22,17 +22,24 @@ from real_estate_price_adapters import enrich_market_from_live
 ROOT = Path(__file__).resolve().parents[1]
 AREAS_PATH = ROOT / "data" / "areas.actual.json"
 CURRENT_YEAR = 2026
+DEFAULT_DESTINATION = "dunsan"
 
 PUBLIC_SOURCES = [
     {
-        "name": "서울시 공동주택 아파트 정보",
-        "url": "https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do",
-        "fields": "단지명, 주소, 좌표, 세대수, 동수, 사용승인일, 난방/관리 방식",
+        "name": "한국부동산원 공동주택 단지 식별정보",
+        "url": "https://www.data.go.kr/data/15106861/fileData.do",
+        "fields": "단지명, 주소, 세대수, 동수, 사용승인일",
         "status": "실데이터",
     },
     {
-        "name": "서울시 부동산 전월세가 정보 2025 집계",
-        "url": "https://data.seoul.go.kr/dataList/OA-21276/S/1/datasetView.do",
+        "name": "소상공인시장진흥공단 상가정보 · © OpenStreetMap contributors",
+        "url": "https://www.openstreetmap.org/copyright",
+        "fields": "단지 좌표(원천에 좌표가 없어 주소로 연결, 일부는 같은 도로 기준 대략 위치)",
+        "status": "실데이터 연결",
+    },
+    {
+        "name": "국토교통부 실거래가 공개시스템 대전 전월세 2025 집계",
+        "url": "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt=",
         "fields": "인근 권역별 월세·보증금·전세 중앙값과 예시 거래",
         "status": "실데이터 집계",
     },
@@ -118,9 +125,7 @@ def haversine_km(a_lat: float, a_lng: float, b_lat: float, b_lng: float) -> floa
 
 def normalized_district(value: str) -> str:
     text = str(value or "").strip()
-    if text.startswith("서울 "):
-        text = text.replace("서울 ", "", 1)
-    return text
+    return text.removeprefix("대전 ")
 
 
 def nearest_living_area(apartment: dict) -> dict:
@@ -138,6 +143,16 @@ def nearest_living_area(apartment: dict) -> dict:
         candidates,
         key=lambda area: haversine_km(apt_lat, apt_lng, number(area.get("lat")), number(area.get("lng"))),
     )
+
+
+def price_living_area(apartment: dict) -> dict:
+    """주거비 기준 생활권. 추천 순위와 같게 단지의 구·동이 속한 곳을 먼저 쓴다."""
+    district = normalized_district(apartment.get("district", ""))
+    for area in load_areas():
+        evidence = area.get("evidence") or {}
+        if evidence.get("rentDistrict") == district and apartment.get("dong") in (evidence.get("rentDongs") or []):
+            return area
+    return nearest_living_area(apartment)
 
 
 def building_age(apartment: dict) -> int:
@@ -164,10 +179,9 @@ def area_options(apartment: dict, market: dict | None = None) -> list[dict]:
 
     households = max(1, integer(apartment.get("households"), 1))
     gross_area = number(apartment.get("grossFloorAreaM2"))
-    if gross_area:
-        base = clamp((gross_area / households) * 0.72, 36, 135)
-    else:
-        base = stable_ratio(apartment.get("id", "property"), 49, 84)
+    if not gross_area:
+        return []  # 연면적이 없으면 면적을 지어내지 않는다.
+    base = clamp((gross_area / households) * 0.72, 36, 135)
     options = sorted({round(clamp(base * factor, 18, 165), 1) for factor in (0.82, 1.0, 1.22)})
     return [{"exclusiveM2": value, "pyeong": round(value / 3.3058, 1), "sourceMode": "gross_area_estimate"} for value in options]
 
@@ -176,9 +190,10 @@ def estimate_market(apartment: dict, area: dict) -> dict:
     seed = apartment.get("id") or apartment.get("name") or apartment.get("address") or "property"
     age = building_age(apartment)
     households = max(1, integer(apartment.get("households"), 1))
-    area_jeonse = max(9000, number(area.get("jeonse10k"), 26000))
-    area_monthly = max(25, number(area.get("rentMonthly10k"), 65))
-    area_deposit = max(500, number(area.get("deposit10k"), 1000))
+    # 생활권 중앙값을 그대로 쓴다. 하한이나 기본값으로 바꾸면 보증금이 시세보다 높다는 경고가 가려진다.
+    area_jeonse = number(area.get("jeonse10k"))
+    area_monthly = number(area.get("rentMonthly10k"))
+    area_deposit = number(area.get("deposit10k"))
 
     scale = stable_ratio(f"{seed}:scale", 0.88, 1.16)
     size_factor = clamp(0.94 + math.log10(max(households, 30)) * 0.045, 0.94, 1.13)
@@ -215,12 +230,9 @@ def estimate_market(apartment: dict, area: dict) -> dict:
     }
 
 
-def commute_minutes_for(area: dict, destination: str = "gangnam") -> int:
-    minutes = area.get("commuteMinutes", {}).get(destination)
-    if minutes:
-        return integer(minutes)
-    fallback = area.get("commuteMinutes", {}).get("gangnam") or area.get("commuteMinutes", {}).get("seoulStation")
-    return integer(fallback, 45)
+def commute_minutes_for(area: dict, destination: str = DEFAULT_DESTINATION) -> int:
+    minutes = area.get("commuteMinutes", {})
+    return integer(minutes.get(destination) or minutes.get(DEFAULT_DESTINATION), 45)
 
 
 def _record_month(record: dict) -> str:
@@ -502,16 +514,14 @@ def lifestyle_summary(area: dict) -> dict:
         "livingAreaId": area.get("id", ""),
         "livingAreaName": area.get("name", ""),
         "station": area.get("station", ""),
-        "transitScore": integer(area.get("transitScore")),
+        "stationDistanceMeters": area.get("stationDistanceMeters"),
         "serviceScore": integer(area.get("serviceScore")),
-        "safetyScore": integer(area.get("safetyScore")),
-        "carbonScore": integer(area.get("carbonScore")),
         "counts": {
             "hospital": integer(counts.get("hospital")),
             "school": integer(counts.get("school")),
             "park": integer(counts.get("park")),
             "police": integer(safety_counts.get("police")),
-            "cctv": integer(safety_counts.get("cctv")),
+            "cctv": safety_counts.get("cctv"),  # 대전 자료 미연결이면 None. 0대로 바꾸지 않는다.
         },
         "nearestFacilities": {
             "hospital": soc.get("nearestFacilities", {}).get("hospital"),
@@ -522,9 +532,9 @@ def lifestyle_summary(area: dict) -> dict:
     }
 
 
-def build_property_preview(apartment: dict, destination: str = "gangnam") -> dict:
+def build_property_preview(apartment: dict, destination: str = DEFAULT_DESTINATION) -> dict:
     area = nearest_living_area(apartment)
-    market = estimate_market(apartment, area)
+    market = estimate_market(apartment, price_living_area(apartment))
     risk = build_risk(apartment, market)
     commute_minutes = commute_minutes_for(area, destination)
     return {
@@ -546,7 +556,7 @@ def build_property_preview(apartment: dict, destination: str = "gangnam") -> dic
 
 def build_property_detail(apartment: dict) -> dict:
     area = nearest_living_area(apartment)
-    market = enrich_market_from_live(apartment, estimate_market(apartment, area))
+    market = enrich_market_from_live(apartment, estimate_market(apartment, price_living_area(apartment)))
     ledger = ledger_for_market(market)
     trend = transaction_trend(apartment, market)
     risk = build_risk(apartment, market)
@@ -564,6 +574,7 @@ def build_property_detail(apartment: dict) -> dict:
         "dong": apartment.get("dong"),
         "lat": apartment.get("lat"),
         "lng": apartment.get("lng"),
+        "coordinatePrecision": apartment.get("coordinatePrecision"),
         "buildingType": apartment.get("category") or "공동주택",
         "housingType": apartment.get("housingType") or "확인 필요",
         "landUse": "주거지역(정밀 용도지역은 VWorld/토지이음 API 연계 예정)",
@@ -572,8 +583,8 @@ def build_property_detail(apartment: dict) -> dict:
         "buildingAge": age,
         "households": integer(apartment.get("households")),
         "buildingCount": integer(apartment.get("buildingCount")),
-        "parkingCount": integer(apartment.get("parkingCount")),
-        "grossFloorAreaM2": number(apartment.get("grossFloorAreaM2")),
+        "parkingCount": integer(apartment.get("parkingCount")) or None,
+        "grossFloorAreaM2": number(apartment.get("grossFloorAreaM2")) or None,
         "areaOptions": options,
         "management": {
             "heating": apartment.get("heating") or "확인 필요",
@@ -587,8 +598,8 @@ def build_property_detail(apartment: dict) -> dict:
         "lifestyle": lifestyle,
         "socRadius": {"meters": 1600, "lat": apartment.get("lat"), "lng": apartment.get("lng")},
         "dataStatus": {
-            "buildingInfo": "실데이터: 서울시 OpenAptInfo",
-            "rentalMarket": "실데이터 집계: 서울시 2025 인근 전월세 거래 중앙값",
+            "buildingInfo": "실데이터: 한국부동산원 공동주택 단지 식별정보(주차·난방·관리방식 미제공)",
+            "rentalMarket": "실데이터 집계: 대전 2025년 인근 전월세 거래 중앙값",
             "salePrice": "실거래 API 키·단지명/주소 매칭 성공 시 live 보정, 실패 시 정보 없음",
             "officialPrice": "추정: 공동주택 공시가격 API는 PNU/공시가격 식별자 매핑 후 live 보정",
             "landUse": "연계 예정: VWorld/토지이음 용도지역 데이터",
@@ -615,8 +626,8 @@ def property_agent_answer(question: str, detail: dict, candidates: list[dict]) -
             f"공시가격 대비 보증금 비율 {price['depositOfficialRatio']}%",
         ],
         "통근 근거": [
-            f"{lifestyle['livingAreaName']} 인근 기준 주요 목적지 통근시간은 추천 엔진의 경로 API/폴백 테이블 산출값",
-            f"대중교통 접근성 {lifestyle['transitScore']}점, 대표역 {lifestyle['station']}",
+            f"{lifestyle['livingAreaName']} 인근 기준 주요 목적지 통근시간은 추천 엔진의 경로 API 또는 직선거리 추정값",
+            f"가장 가까운 역 {lifestyle['station']}(생활권 중심에서 직선 {number(lifestyle['stationDistanceMeters']) / 1000:.1f}km) · 버스 자료 미연결",
         ],
         "위험 근거": [
             f"{item['label']} {item['value']} · {item['evidence']}"
@@ -626,7 +637,7 @@ def property_agent_answer(question: str, detail: dict, candidates: list[dict]) -
         "주변 입지 근거": [
             f"생활 SOC {lifestyle['serviceScore']}점",
             f"병원 {lifestyle['counts']['hospital']}개·학교 {lifestyle['counts']['school']}개·공원 {lifestyle['counts']['park']}개",
-            f"치안시설 {lifestyle['counts']['police']}개·CCTV {lifestyle['counts']['cctv']}대",
+            f"치안시설 {lifestyle['counts']['police']}개·CCTV " + ("자료 없음" if lifestyle["counts"]["cctv"] is None else f"{lifestyle['counts']['cctv']}대"),
         ],
         "확인 필요 서류": [
             f"{item['label']}: {item['status']}"
@@ -655,7 +666,7 @@ def property_agent_answer(question: str, detail: dict, candidates: list[dict]) -
             names = ", ".join(f"{item['name']}({item['preview']['riskLevel']})" for item in safer)
             answer = f"현재 스냅샷 기준 더 낮은 위험 점수 후보 · {names}. 비교표 추가 후 전세가율·입지 점수 병행 확인"
         else:
-            answer = "현재 로딩 단지 중 더 낮은 위험 점수 후보 부족. 서울 OpenAptInfo 키 연결 시 전체 단지 대안 탐색 가능"
+            answer = "비교한 단지 중 더 낮은 위험 점수 후보 없음"
     elif any(token in text for token in ["깡통", "근저당", "담보", "빚"]):
         answer = (
             f"{topic(detail['name'])} 깡통전세 실무 기준({gaptong.get('thresholdPct', 80)}%) 대비 "
@@ -684,7 +695,7 @@ def property_agent_answer(question: str, detail: dict, candidates: list[dict]) -
         )
     elif any(token in text for token in ["왜", "추천", "장점"]):
         answer = (
-            f"{topic(detail['name'])} {lifestyle['livingAreaName']} 인근 기준으로 지하철 접근성 {lifestyle['transitScore']}점, "
+            f"{topic(detail['name'])} {lifestyle['livingAreaName']} 인근 기준으로 {lifestyle['station']}까지 직선 {number(lifestyle['stationDistanceMeters']) / 1000:.1f}km, "
             f"생활 SOC {lifestyle['serviceScore']}점. "
             f"매매 추정가 주변 평균 대비 {price['saleGapPercent']:+.1f}%, "
             f"전세 위험 신호 {risk['level']}"

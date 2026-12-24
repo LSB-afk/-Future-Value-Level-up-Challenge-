@@ -1,6 +1,6 @@
 const MATCH_RESULT_LIMIT = 10;
-const SEOUL_CENTER = [37.5665, 126.9780];
-const SEOUL_OVERVIEW_ZOOM = 12;
+const CITY_CENTER = [36.3600, 127.3845];
+const CITY_OVERVIEW_ZOOM = 12;
 const DISTRICT_CLUSTER_MAX_ZOOM = 13;
 const BOOKMARK_STORAGE_KEY = "movevalue-apartment-bookmarks";
 const SIDEBAR_WIDTH_STORAGE_KEY = "movevalue-sidebar-width-v3";
@@ -133,7 +133,7 @@ const state = {
   apartmentCandidates: [],
   results: [],
   selectedId: null,
-  destination: "gangnam",
+  destination: "dunsan",
   destinationQuery: "",
   destinationLocation: null,
   budget: 0,
@@ -204,13 +204,6 @@ const state = {
     data: null,
     error: ""
   },
-  liveAir: {
-    selectedId: null,
-    requestId: 0,
-    isLoading: false,
-    data: null,
-    error: ""
-  },
   liveCctv: {
     selectedId: null,
     requestId: 0,
@@ -265,102 +258,53 @@ const state = {
   }
 };
 
+const DEFAULT_DESTINATION = "dunsan";
+
+// api/movevalue_api.py의 DESTINATIONS와 같은 키·좌표를 쓴다.
 const destinationLabels = {
-  gangnam: "강남 업무지구",
-  yeouido: "여의도",
-  seoulStation: "서울역/도심",
-  digital: "구로디지털단지",
-  pangyo: "판교"
+  dunsan: "둔산·시청",
+  daejeonStation: "대전역·원도심",
+  daedeok: "대덕연구단지",
+  technoValley: "대덕테크노밸리",
+  yuseong: "유성온천·충남대"
 };
 
 const destinationAddresses = {
-  gangnam: "서울 강남구 역삼동",
-  yeouido: "서울 영등포구 여의도동",
-  seoulStation: "서울 중구 봉래동2가",
-  digital: "서울 구로구 구로동",
-  pangyo: "경기도 성남시 분당구 삼평동"
+  dunsan: "대전 서구 둔산동",
+  daejeonStation: "대전 동구 정동",
+  daedeok: "대전 유성구 가정동",
+  technoValley: "대전 유성구 관평동",
+  yuseong: "대전 유성구 봉명동"
 };
 
 const destinationCoordinates = {
-  gangnam: { lat: 37.4979, lng: 127.0276 },
-  yeouido: { lat: 37.5219, lng: 126.9245 },
-  seoulStation: { lat: 37.5563, lng: 126.9723 },
-  digital: { lat: 37.4853, lng: 126.9015 },
-  pangyo: { lat: 37.3947, lng: 127.1112 }
+  dunsan: { lat: 36.3514, lng: 127.3866 },
+  daejeonStation: { lat: 36.3322, lng: 127.4346 },
+  daedeok: { lat: 36.3848, lng: 127.3678 },
+  technoValley: { lat: 36.4231, lng: 127.3888 },
+  yuseong: { lat: 36.3537, lng: 127.3416 }
 };
 
-const seoulDistrictCoordinates = {
-  강남구: { lat: 37.5172, lng: 127.0473 },
-  강동구: { lat: 37.5301, lng: 127.1238 },
-  강북구: { lat: 37.6396, lng: 127.0257 },
-  강서구: { lat: 37.5509, lng: 126.8495 },
-  관악구: { lat: 37.4784, lng: 126.9516 },
-  광진구: { lat: 37.5385, lng: 127.0824 },
-  구로구: { lat: 37.4955, lng: 126.8874 },
-  금천구: { lat: 37.4569, lng: 126.8955 },
-  노원구: { lat: 37.6542, lng: 127.0568 },
-  도봉구: { lat: 37.6688, lng: 127.0471 },
-  동대문구: { lat: 37.5744, lng: 127.0396 },
-  동작구: { lat: 37.5124, lng: 126.9393 },
-  마포구: { lat: 37.5663, lng: 126.9019 },
-  서대문구: { lat: 37.5791, lng: 126.9368 },
-  서초구: { lat: 37.4837, lng: 127.0324 },
-  성동구: { lat: 37.5633, lng: 127.0371 },
-  성북구: { lat: 37.5894, lng: 127.0167 },
-  송파구: { lat: 37.5145, lng: 127.1059 },
-  양천구: { lat: 37.5170, lng: 126.8666 },
-  영등포구: { lat: 37.5264, lng: 126.8963 },
-  용산구: { lat: 37.5326, lng: 126.9905 },
-  은평구: { lat: 37.6027, lng: 126.9291 },
-  종로구: { lat: 37.5735, lng: 126.9790 },
-  중구: { lat: 37.5641, lng: 126.9979 },
-  중랑구: { lat: 37.6063, lng: 127.0927 }
+// 구별 아파트 단지 좌표의 평균
+const districtCoordinates = {
+  동구: { lat: 36.3324, lng: 127.4439 },
+  중구: { lat: 36.3196, lng: 127.4078 },
+  서구: { lat: 36.3353, lng: 127.3739 },
+  유성구: { lat: 36.3718, lng: 127.3457 },
+  대덕구: { lat: 36.4013, lng: 127.4304 }
 };
 
-const destinationSearchOptions = [
-  {
-    key: "gangnam",
-    label: "강남역 · 테헤란로",
-    address: "서울 강남구 역삼동",
-    keywords: ["강남", "역삼", "선릉", "삼성", "테헤란", "강남역"]
-  },
-  {
-    key: "yeouido",
-    label: "여의도 · 금융권",
-    address: "서울 영등포구 여의도동",
-    keywords: ["여의도", "국회의사당", "ifc", "더현대", "금융"]
-  },
-  {
-    key: "seoulStation",
-    label: "서울역 · 도심권",
-    address: "서울 중구 봉래동2가",
-    keywords: ["서울역", "중구", "시청", "광화문", "종로", "을지로", "도심"]
-  },
-  {
-    key: "digital",
-    label: "구로디지털단지",
-    address: "서울 구로구 구로동",
-    keywords: ["구로", "가산", "디지털", "구디", "가디"]
-  },
-  {
-    key: "pangyo",
-    label: "판교테크노밸리",
-    address: "경기도 성남시 분당구 삼평동",
-    keywords: ["판교", "삼평", "분당", "성남", "테크노밸리"]
-  }
-];
-
-const areaAddressDefaults = {
-  konkuk: "서울 광진구 화양동",
-  sillim: "서울 관악구 신림동",
-  cheongnyangni: "서울 동대문구 청량리동",
-  wangsimni: "서울 성동구 행당동",
-  guro: "서울 구로구 구로동",
-  gongdeok: "서울 마포구 공덕동",
-  magok: "서울 강서구 마곡동",
-  sangam: "서울 마포구 상암동",
-  gimpoairport: "서울 강서구 공항동"
+const destinationKeywords = {
+  dunsan: ["둔산", "시청", "정부청사", "탄방"],
+  daejeonStation: ["대전역", "원도심", "은행동", "중앙로", "대흥동"],
+  daedeok: ["대덕연구", "연구단지", "가정동", "카이스트", "kaist"],
+  technoValley: ["테크노밸리", "관평", "용산동", "탑립"],
+  yuseong: ["유성온천", "충남대", "봉명", "궁동"]
 };
+
+const destinationSearchOptions = Object.entries(destinationKeywords).map(([key, keywords]) => (
+  { key, keywords, label: destinationLabels[key], address: destinationAddresses[key] }
+));
 
 const scoreTips = {
   commute: "선택한 이동 수단으로 목적지까지 걸리는 예상 시간",
@@ -947,14 +891,15 @@ function normalizeSearchText(value = "") {
   return String(value).replace(/\s+/g, "").toLowerCase();
 }
 
-function seoulDongPartsFromText(...values) {
+// api/movevalue_api.py의 daejeon_dong_parts와 같은 규칙
+function daejeonDongPartsFromText(...values) {
   const compact = normalizeSearchText(values.filter(Boolean).join(" "));
-  const districtMatch = compact.match(/서울(?:특별시|시)?([가-힣]+구)/);
+  const districtMatch = compact.match(/대전(?:광역시|시)?(동구|중구|서구|유성구|대덕구)/);
   const tail = districtMatch ? compact.slice(districtMatch.index + districtMatch[0].length) : "";
-  const dongMatch = districtMatch ? tail.match(/([가-힣]+동(?:\d가)?)/) : null;
-  const roadMatch = districtMatch ? tail.match(/([가-힣0-9]+(?:대로|로|길)(?:\d+길)?)/) : null;
+  const dongMatch = tail.match(/([가-힣]+?동)(?!로|[중서]로|천[좌우])/);
+  const roadMatch = tail.match(/([가-힣0-9]+(?:대로|로|길)(?:\d+번?길)?)/);
   return {
-    ok: Boolean(compact.includes("서울") && districtMatch && (dongMatch || roadMatch)),
+    ok: Boolean(districtMatch && (dongMatch || roadMatch)),
     district: districtMatch?.[1] || "",
     dong: dongMatch?.[1] || "",
     road: roadMatch?.[1] || ""
@@ -966,9 +911,9 @@ function validateDestinationInput(value = state.destinationQuery, location = sta
   if (!text) {
     return { ok: false, message: "목적지 입력 필요" };
   }
-  const parts = seoulDongPartsFromText(text, location?.address, location?.roadAddress, location?.label);
+  const parts = daejeonDongPartsFromText(text, location?.address, location?.roadAddress, location?.label);
   if (!parts.ok) {
-    return { ok: false, message: "목적지 형식 오류 · 서울시 구·동 또는 도로명 주소 직접 입력 또는 목록에서 선택" };
+    return { ok: false, message: "목적지 형식 오류 · 대전시 구·동 또는 도로명 주소 직접 입력 또는 목록에서 선택" };
   }
   if (location && location.selectable === false) {
     return { ok: false, message: "구 단위 선택 불가 · 동 단위 선택 필요" };
@@ -977,7 +922,7 @@ function validateDestinationInput(value = state.destinationQuery, location = sta
 }
 
 function localDestinationLocationFor(value = state.destinationQuery) {
-  const parts = seoulDongPartsFromText(value);
+  const parts = daejeonDongPartsFromText(value);
   if (!parts.ok) return null;
   const matches = state.apartmentCandidates.filter((item) => (
     normalizeSearchText(item.district) === normalizeSearchText(parts.district)
@@ -988,7 +933,7 @@ function localDestinationLocationFor(value = state.destinationQuery) {
   if (!matches.length) return null;
   const lat = matches.reduce((sum, item) => sum + Number(item.lat), 0) / matches.length;
   const lng = matches.reduce((sum, item) => sum + Number(item.lng), 0) / matches.length;
-  const address = `서울특별시 ${parts.district} ${parts.dong}`;
+  const address = `대전광역시 ${parts.district} ${parts.dong}`;
   return {
     label: address,
     address,
@@ -1018,7 +963,7 @@ function destinationCoordinatesForRequest() {
 
 function inferDestinationKey(value = "") {
   const normalized = normalizeSearchText(value);
-  if (!normalized) return state.destination || "gangnam";
+  if (!normalized) return state.destination || DEFAULT_DESTINATION;
 
   const directMatch = destinationSearchOptions.find((option) => (
     normalizeSearchText(option.address) === normalized
@@ -1030,7 +975,7 @@ function inferDestinationKey(value = "") {
   const keywordMatch = destinationSearchOptions.find((option) => (
     option.keywords.some((keyword) => normalized.includes(normalizeSearchText(keyword)))
   ));
-  return keywordMatch?.key || state.destination || "gangnam";
+  return keywordMatch?.key || state.destination || DEFAULT_DESTINATION;
 }
 
 function currentDestinationCoordinates() {
@@ -1040,7 +985,7 @@ function currentDestinationCoordinates() {
   }
 
   const query = state.destinationQuery?.trim();
-  if (!query) return destinationCoordinates[state.destination] || destinationCoordinates.gangnam;
+  if (!query) return destinationCoordinates[state.destination] || destinationCoordinates[DEFAULT_DESTINATION];
 
   const normalized = normalizeSearchText(query);
   const preset = destinationSearchOptions.find((option) => (
@@ -1050,8 +995,8 @@ function currentDestinationCoordinates() {
   ));
   if (preset) return destinationCoordinates[preset.key];
 
-  const district = Object.keys(seoulDistrictCoordinates).find((name) => normalized.includes(normalizeSearchText(name)));
-  return district ? seoulDistrictCoordinates[district] : destinationCoordinates[state.destination] || destinationCoordinates.gangnam;
+  const district = Object.keys(districtCoordinates).find((name) => normalized.includes(normalizeSearchText(name)));
+  return district ? districtCoordinates[district] : destinationCoordinates[state.destination] || destinationCoordinates[DEFAULT_DESTINATION];
 }
 
 function destinationDisplayLabel() {
@@ -1076,7 +1021,6 @@ function destinationScoringLabel() {
 function representativeAddressFor(item) {
   return item?.representativeAddress
     || item?.address
-    || areaAddressDefaults[item?.id]
     || `${item?.district || ""} ${item?.station || item?.name || ""}`.trim();
 }
 
@@ -1141,8 +1085,8 @@ function locationSuggestionLabelHtml(item = {}) {
     return `<span class="location-suggestion-accent">${escapeHtml(label)}</span>`;
   }
   if (item.type === "district") {
-    const district = item.district || label.replace(/^서울(?:특별시|시)?\s*/, "");
-    return `<span class="location-suggestion-accent">서울시</span> ${escapeHtml(district)}`;
+    const district = item.district || cleanDistrictName(label);
+    return `<span class="location-suggestion-accent">대전시</span> ${escapeHtml(district)}`;
   }
   if (item.type === "dong") {
     return `<span class="location-suggestion-accent">${escapeHtml(item.district || "")}</span> ${escapeHtml(item.dong || label)}`.trim();
@@ -1305,7 +1249,7 @@ function clearDestinationInput() {
 }
 
 function fallbackLocationSuggestions(query = "", limit = 8) {
-  const compactQuery = normalizeSearchText(query).replace("서울특별시", "서울");
+  const compactQuery = normalizeSearchText(query).replace("대전광역시", "대전");
   if (!compactQuery) return [];
 
   const groups = new Map();
@@ -1321,7 +1265,7 @@ function fallbackLocationSuggestions(query = "", limit = 8) {
 
   return [...groups.values()]
     .map((group) => {
-      const label = `서울특별시 ${group.district} ${group.dong}`;
+      const label = `대전광역시 ${group.district} ${group.dong}`;
       return {
         type: "dong",
         label,
@@ -1332,11 +1276,11 @@ function fallbackLocationSuggestions(query = "", limit = 8) {
         dong: group.dong,
         source: "local_apartment_dong",
         selectable: true,
-        hint: "서울 구·동 기준 위치"
+        hint: "대전 구·동 기준 위치"
       };
     })
     .filter((item) => {
-      const blob = `${item.label} ${item.label.replace("서울특별시", "서울")}`;
+      const blob = `${item.label} ${item.label.replace("대전광역시", "대전")}`;
       return normalizeSearchText(blob).includes(compactQuery);
     })
     .slice(0, limit);
@@ -1435,10 +1379,10 @@ async function loadApartmentCandidates() {
   try {
     const dataset = state.apiOnline
       ? await fetchJson("/api/apartments?cluster=false&limit=10000")
-      : await fetchJson("../data/apartments.seoul.snapshot.json");
+      : await fetchJson("../data/apartments.daejeon.snapshot.json");
     applyApartmentDataset(dataset);
   } catch (apiError) {
-    const dataset = await fetchJson("../data/apartments.seoul.snapshot.json");
+    const dataset = await fetchJson("../data/apartments.daejeon.snapshot.json");
     applyApartmentDataset(dataset);
     state.lastError = `아파트 API 비연결: ${apiError.message}`;
   }
@@ -1484,7 +1428,7 @@ function haversineKm(aLat, aLng, bLat, bLng) {
 }
 
 function nearestNeighborhoodForApartment(apartment) {
-  const district = String(apartment.district || "").replace(/^서울(?:특별시)?\s*/, "");
+  const district = cleanDistrictName(apartment.district);
   const sameDistrict = state.neighborhoods.filter((item) => (
     district && String(item.district || "").includes(district)
   ));
@@ -1566,7 +1510,7 @@ function scoreApartmentCandidate(apartment, destination = currentDestinationCoor
   const km = haversineKm(apartment.lat, apartment.lng, destination.lat, destination.lng);
   const minutes = !Number.isFinite(km) || apartment.lat == null || apartment.lng == null ? null
     : state.commuteMode === "car" ? Math.max(5, Math.round(4 + 2.5 * km)) : Math.max(12, Math.round(10 + 2.9 * km));
-  const district = String(apartment.district || "").replace(/^서울(?:특별시)?\s*/, "");
+  const district = cleanDistrictName(apartment.district);
   const priceArea = state.neighborhoods.find(({ evidence }) => !evidence?.rentFallbackUsed
     && evidence?.rentDistrict === district && evidence.rentDongs?.includes(apartment.dong)) || {};
   const target = budgetTargetValue(priceArea) || null;
@@ -1634,7 +1578,7 @@ function matchingExplanationHtml(selected) {
       ${missing.length ? `<p>자료 부족으로 제외한 항목은 ${missing.join(", ")}입니다.</p>` : ""}
       <ul>
         <li>통근은 단지와 목적지 사이의 직선거리로 추정합니다. ${formula}입니다. 100점에서 1분당 1점을 뺍니다.</li>
-        <li>단지의 구·동이 포함된 서울시 2025년 전월세 거래 중앙값(15~85㎡)이 예산 이하면 100점, 초과하면 1%당 2점을 뺍니다. 단지별 호가와 다를 수 있습니다.</li>
+        <li>단지의 구·동이 포함된 대전 2025년 전월세 거래 중앙값(15~85㎡)이 예산 이하면 100점, 초과하면 1%당 2점을 뺍니다. 보증금이 월세 240개월치를 넘는 준전세는 월세 중앙값에서 뺐습니다. 단지별 호가와 다를 수 있습니다.</li>
         <li>병원 · ${facilityText("medical")}<br>초·중·고 · ${facilityText("education")}<br>공원 · ${facilityText("park")}</li>
         <li>단지가 집계 반경 안에 있을 때만 생활권 중심에서 가장 가까운 표본 시설까지의 거리를 씁니다. ${radius ? `0m에서 100점, ${formatNumber(radius)}m에서 0점입니다.` : ""} 병원과 학교의 비율은 ${hospitalWeight} 대 ${schoolWeight}이며 자료가 있는 시설만 반영합니다.</li>
       </ul>
@@ -1772,28 +1716,11 @@ function routeModeKey(mode = "") {
   return "transit";
 }
 
-function subwayRouteColor(route = "") {
-  const text = String(route);
-  if (text.includes("1")) return "#0052A4";
-  if (text.includes("2")) return "#00A84D";
-  if (text.includes("3")) return "#EF7C1C";
-  if (text.includes("4")) return "#00A5DE";
-  if (text.includes("5")) return "#996CAC";
-  if (text.includes("6")) return "#CD7C2F";
-  if (text.includes("7")) return "#747F00";
-  if (text.includes("8")) return "#E6186C";
-  if (text.includes("9")) return "#BDB092";
-  if (text.includes("분당")) return "#F5A200";
-  if (text.includes("신분당")) return "#D4003B";
-  if (text.includes("공항")) return "#0090D2";
-  return "#00A84D";
-}
-
 function routeModeColor(step = {}) {
   const key = routeModeKey(step.mode);
   if (key === "car") return "#2563EB";
   if (key === "bicycle") return "#F59E0B";
-  if (key === "subway") return subwayRouteColor(step.route);
+  if (key === "subway") return "#007448"; // 대전 도시철도 1호선
   if (key === "bus") return "#386DE8";
   if (key === "walk") return "#64748B";
   if (key === "rail") return "#6D5DFC";
@@ -1954,7 +1881,7 @@ function initializeLeafletMap() {
   const instance = L.map(nodes.mapCanvas, {
     zoomControl: true,
     scrollWheelZoom: true
-  }).setView(SEOUL_CENTER, SEOUL_OVERVIEW_ZOOM);
+  }).setView(CITY_CENTER, CITY_OVERVIEW_ZOOM);
 
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -2224,7 +2151,7 @@ function sunlight3dCenter() {
   if (center?.lat != null && center?.lng != null) {
     return { lat: Number(center.lat), lng: Number(center.lng) };
   }
-  return { lat: SEOUL_CENTER[0], lng: SEOUL_CENTER[1] };
+  return { lat: CITY_CENTER[0], lng: CITY_CENTER[1] };
 }
 
 function sunlight3dCandidates(center) {
@@ -3114,78 +3041,12 @@ function ensureLiveSafety(selected) {
     });
 }
 
-function districtNameForAir(selected) {
+function districtNameFor(selected) {
   const district = cleanDistrictName(selected?.district || "");
   if (district) return district;
   const address = String(selected?.address || "");
-  const match = address.match(/서울(?:특별시|시)?\s*([가-힣]+구)/);
+  const match = address.match(/대전(?:광역시|시)?\s*([가-힣]+구)/);
   return match?.[1] || "";
-}
-
-function liveAirStateFor(selected) {
-  if (!selected?.id || state.liveAir.selectedId !== selected.id) return null;
-  return state.liveAir;
-}
-
-function liveAirDataFor(selected) {
-  const liveState = liveAirStateFor(selected);
-  const data = liveState?.data;
-  if (!data || data.mode !== "live_api" || !data.air) return null;
-  return data.air;
-}
-
-function airDescription(air) {
-  if (!air) return "정보 없음";
-  const parts = [];
-  if (air.station) parts.push(`${air.station} 측정소`);
-  if (air.grade) parts.push(air.grade);
-  if (air.pm25 != null) parts.push(`PM2.5 ${formatNumber(air.pm25)}㎍/㎥`);
-  if (air.pm10 != null) parts.push(`PM10 ${formatNumber(air.pm10)}㎍/㎥`);
-  return parts.join(" · ") || "서울시 대기환경 API";
-}
-
-function ensureLiveAir(selected) {
-  if (!selected?.id) return;
-  const district = districtNameForAir(selected);
-  if (!district) return;
-
-  const liveState = liveAirStateFor(selected);
-  if (liveState?.isLoading || liveState?.data || liveState?.error) return;
-
-  const requestId = state.liveAir.requestId + 1;
-  state.liveAir = {
-    selectedId: selected.id,
-    requestId,
-    isLoading: true,
-    data: null,
-    error: ""
-  };
-
-  const params = new URLSearchParams({ district });
-  fetchJson(`/api/seoul-air?${params.toString()}`)
-    .then((payload) => {
-      if (state.liveAir.requestId !== requestId) return;
-      state.liveAir = {
-        selectedId: selected.id,
-        requestId,
-        isLoading: false,
-        data: payload,
-        error: payload?.ok ? "" : (payload?.error || "대기환경 정보 조회 실패")
-      };
-      renderInfrastructurePanel();
-      renderMap();
-    })
-    .catch((error) => {
-      if (state.liveAir.requestId !== requestId) return;
-      state.liveAir = {
-        selectedId: selected.id,
-        requestId,
-        isLoading: false,
-        data: null,
-        error: error.message || "대기환경 정보 조회 실패"
-      };
-      renderInfrastructurePanel();
-    });
 }
 
 function liveCctvStateFor(selected) {
@@ -3214,7 +3075,7 @@ function ensureLiveCctv(selected) {
   if (!selected?.id) return;
   const lat = Number(selected.lat);
   const lng = Number(selected.lng);
-  const district = districtNameForAir(selected);
+  const district = districtNameFor(selected);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || !district) return;
 
   const liveState = liveCctvStateFor(selected);
@@ -3280,20 +3141,6 @@ function infrastructureSamplesFor(selected, category) {
   if (category === "green") {
     return [safety.nearestFacilities?.park, ...(safety.sampleFacilities || []).filter((item) => item.category === "park")]
       .filter(Boolean);
-  }
-  if (category === "air") {
-    const liveAir = liveAirDataFor(selected);
-    if (liveAir) {
-      return [{
-        category: "air",
-        name: liveAir.nearest?.name || `${liveAir.station || districtNameForAir(selected)} 대기측정소`,
-        description: airDescription(liveAir),
-        lat: liveAir.nearest?.lat,
-        lng: liveAir.nearest?.lng,
-        distanceMeters: liveAir.nearest?.distanceMeters
-      }];
-    }
-    return [];
   }
   const summary = meta.source === "safety" ? safety : soc;
   const categoryKeys = SOC_CATEGORY_DEFINITIONS[category]?.aliases || [category];
@@ -3592,12 +3439,11 @@ function renderApartmentLayerStatus() {
     nodes.apartmentLayerStatus.className = "map-layer-status";
     return;
   }
-  const mode = meta.complete ? "전체" : meta.prototypeExpanded ? "프로토타입" : "제한 스냅샷";
+  const mode = meta.complete ? "전체" : "제한 스냅샷";
   const viewCount = meta.filteredRecords || 0;
-  const total = meta.prototypeExpanded
-    ? meta.availableRecords || viewCount
-    : meta.totalRecords || meta.availableRecords || 0;
-  nodes.apartmentLayerStatus.textContent = `${mode} ${formatNumber(total)}개 중 현재 화면 ${formatNumber(viewCount)}개`;
+  const total = meta.availableRecords || viewCount;
+  const unplaced = Math.max(0, (meta.totalRecords || total) - total);
+  nodes.apartmentLayerStatus.textContent = `${mode} ${formatNumber(total)}개 중 현재 화면 ${formatNumber(viewCount)}개${unplaced ? ` · 위치 미확인 ${formatNumber(unplaced)}개 제외` : ""}`;
   nodes.apartmentLayerStatus.className = meta.complete ? "map-layer-status is-ready" : "map-layer-status is-warning";
 }
 
@@ -3620,7 +3466,7 @@ function openApartmentFeatureDetail(feature) {
 }
 
 function clusterPopup(feature) {
-  const districts = Array.isArray(feature.districts) && feature.districts.length ? feature.districts.join(", ") : "서울";
+  const districts = Array.isArray(feature.districts) && feature.districts.length ? feature.districts.join(", ") : "대전";
   const samples = Array.isArray(feature.sampleNames) ? feature.sampleNames.join(", ") : "";
   const preview = feature.pricePreview || {};
   const sale = preview.sale10k ? `평균 추정 매매 ${formatMoney10k(preview.sale10k)} · 전세가율 ${formatPercent(preview.jeonseRatio)}` : "";
@@ -3635,7 +3481,7 @@ function clusterPopup(feature) {
 
 function cleanDistrictName(value) {
   return String(value || "")
-    .replace(/^서울(?:특별시|시)?\s*/, "")
+    .replace(/^대전(?:광역시|시)?\s*/, "")
     .trim();
 }
 
@@ -3965,9 +3811,9 @@ function activateDetailSubpanelTab(tab) {
   }
 }
 
-function resetMapToSeoul() {
+function resetMapToCity() {
   if (!state.map?.instance) return;
-  state.map.instance.flyTo(SEOUL_CENTER, SEOUL_OVERVIEW_ZOOM, {
+  state.map.instance.flyTo(CITY_CENTER, CITY_OVERVIEW_ZOOM, {
     duration: 0.65
   });
   state.map.fitted = true;
@@ -4311,8 +4157,9 @@ function renderSupportCenter(safeguard) {
         <em>약 ${escapeHtml(String(center.distanceKm))}km</em>
       </div>
       <p>공인중개사(안전계약 컨설턴트) 등기부등본·건축물대장 검토</p>
+      <p>${escapeHtml(center.phone)} · ${escapeHtml(center.days)}</p>
       <small class="property-note">상담 내용은 참고용 · 법적 책임 없음</small>
-      <a class="support-center-link" href="${escapeHtml(center.reserveUrl)}" target="_blank" rel="noopener noreferrer">안전계약 컨설팅 예약</a>
+      <a class="support-center-link" href="${escapeHtml(center.reserveUrl)}" target="_blank" rel="noopener noreferrer">안전계약 컨설팅 예약 안내</a>
     </div>
   `;
 }
@@ -4975,6 +4822,7 @@ function renderPropertyDashboard() {
           ${propertyMetric("전용면적", areaText, propertyDataNote(areaText !== "정보 없음", "국토부 매매·전월세 실거래가 API"))}
           ${propertyMetric("주차대수", parkingCount ? `${formatNumber(parkingCount)}대` : "정보 없음", parkingCount ? parkingPerHousehold : "제공 정보 없음")}
         </div>
+        ${detail.coordinatePrecision === "street" ? '<p class="infrastructure-note">지도 위치는 같은 도로의 건물번호로 추정한 대략 위치입니다.</p>' : ""}
       </section>
 
       <section class="property-card">
@@ -5521,15 +5369,12 @@ function renderInfrastructurePanel() {
   if (state.detailPanelOpen && state.detailSubpanelTab === "infrastructure") {
     ensureLiveInfrastructure(selected);
     ensureLiveSafety(selected);
-    ensureLiveAir(selected);
     ensureLiveCctv(selected);
   }
   const liveState = liveInfrastructureStateFor(selected);
   const liveData = liveInfrastructureDataFor(selected);
   const liveSafetyState = liveSafetyStateFor(selected);
   const liveSafetyData = liveSafetyDataFor(selected);
-  const liveAirState = liveAirStateFor(selected);
-  const liveAir = liveAirDataFor(selected);
   const liveCctvState = liveCctvStateFor(selected);
   const liveCctv = liveCctvDataFor(selected);
   const safety = selected.safetyEnvSummary || {};
@@ -5537,7 +5382,6 @@ function renderInfrastructurePanel() {
   const safetyNearest = safety.nearestFacilities || {};
   const isSocLoading = Boolean(liveState?.isLoading && !liveData);
   const isSafetyLoading = Boolean(liveSafetyState?.isLoading && !liveSafetyData);
-  const isAirLoading = Boolean(liveAirState?.isLoading && !liveAir);
   const isCctvLoading = Boolean(liveCctvState?.isLoading && !liveCctv);
   const socDisplay = (category) => {
     const label = SOC_CATEGORY_DEFINITIONS[category]?.label || category;
@@ -5576,24 +5420,12 @@ function renderInfrastructurePanel() {
       liveSafetyData ? liveGreen?.nearest : safetyNearest.park,
       "green"
     );
-  const airItem = isAirLoading
-    ? infrastructureItem(selected, "대기환경", "불러오는 중", { name: "서울시 API 조회 중" }, "air")
-    : liveAir
-      ? infrastructureItem(selected,
-        "대기환경",
-        `${formatNumber(liveAir.score)}점`,
-        {
-          name: liveAir.nearest?.name || `${liveAir.station || districtNameForAir(selected)} 대기측정소`,
-          description: airDescription(liveAir)
-        },
-        "air"
-      )
-      : infrastructureItem(selected,
-        "대기환경",
-        safety.airQualityScore == null ? "자료 없음" : `${formatNumber(safety.airQualityScore)}점`,
-        safety.airStation ? { name: safety.airStation } : null,
-        "air"
-      );
+  const airItem = infrastructureItem(selected,
+    "대기환경",
+    safety.airQualityScore == null ? "자료 없음" : `${formatNumber(safety.airQualityScore)}점`,
+    safety.airStation ? { name: safety.airStation } : null,
+    "air"
+  );
   const cctvItem = isCctvLoading
     ? infrastructureItem(selected, "CCTV", "불러오는 중", { name: "공공데이터포털 조회 중" }, "cctv")
     : liveCctv
@@ -5610,7 +5442,7 @@ function renderInfrastructurePanel() {
 
   const environment = policeItem + cctvItem + airItem + greenItem;
   const sampleName = selected.matchFacilityArea;
-  const sampleNote = sampleName && ((!liveSafetyData && (policeItem || greenItem)) || (!liveCctv && cctvItem) || (!liveAir && airItem))
+  const sampleNote = sampleName && !liveSafetyData
     ? ` 일부 값은 ${escapeHtml(sampleName)} 생활권 표본입니다.` : "";
   nodes.infrastructureContent.innerHTML = `
     <section class="infrastructure-category">
@@ -5620,7 +5452,7 @@ function renderInfrastructurePanel() {
     </section>
     ${environment ? `<section class="infrastructure-category">
       <div class="infrastructure-category-title">치안시설과 주변 환경</div>
-      <p class="infrastructure-note">CCTV와 경찰서 수는 안전 점수에 반영하지 않습니다.${sampleNote}</p>
+      <p class="infrastructure-note">CCTV와 경찰서 수는 안전 점수에 반영하지 않습니다.${!isCctvLoading && !liveCctv && safetyCounts.cctv == null ? " 대전 CCTV 자료는 아직 연결하지 않아 표시하지 않습니다." : ""}${sampleNote}</p>
       <div class="infrastructure-list">${environment}</div>
     </section>` : ""}
     ${districtSafety(selected)}
@@ -5783,7 +5615,7 @@ function renderEvidenceTable() {
       const socCounts = evidence.socCounts || item.socSummary?.counts || {};
       const safetyCounts = evidence.safetyEnvCounts || item.safetyEnvSummary?.counts || {};
       const socSummary = `병원 ${socCounts.hospital || 0} · 학교 ${socCounts.school || 0} · 공원 ${socCounts.park || 0}`;
-      const safetySummary = `치안 ${safetyCounts.police || 0} · CCTV ${formatNumber(safetyCounts.cctv || 0)}대`;
+      const safetySummary = `치안 ${safetyCounts.police || 0} · CCTV ${safetyCounts.cctv == null ? "자료 없음" : `${formatNumber(safetyCounts.cctv)}대`}`;
       return `
         <tr>
           <th scope="row">${item.name}<span class="cell-sub">${item.district}</span></th>
@@ -5793,7 +5625,7 @@ function renderEvidenceTable() {
           <td class="num">${formatMoney10k(item.deposit10k)}</td>
           <td class="num">${formatMoney10k(item.jeonse10k)}</td>
           <td>${socSummary}<span class="cell-sub">반경 ${formatDistance(evidence.socRadiusMeters)}</span></td>
-          <td>${safetySummary}<span class="cell-sub">${item.safetyEnvSummary?.airStation || evidence.airStation || "도시대기 측정망"}</span></td>
+          <td>${safetySummary}<span class="cell-sub">반경 ${formatDistance(evidence.safetyEnvRadiusMeters)}</span></td>
         </tr>
       `;
     });
@@ -5897,9 +5729,9 @@ function parseBudgetDisplayValue(value, mode = state.budgetMode) {
 
 function budgetTargetValue(item = {}, mode = state.budgetMode) {
   const pricePreview = item.pricePreview || {};
-  if (mode === "sale") return Math.round(Number(item.sale10k || pricePreview.sale10k || 0));
-  if (mode === "jeonse") return Math.round(Number(item.jeonse10k || pricePreview.jeonse10k || 0));
-  return Math.round(Number(item.rentMonthly10k || item.monthlyRent10k || pricePreview.monthlyRent10k || 0));
+  if (mode === "sale") return Number(item.sale10k || pricePreview.sale10k || 0);
+  if (mode === "jeonse") return Number(item.jeonse10k || pricePreview.jeonse10k || 0);
+  return Number(item.rentMonthly10k || item.monthlyRent10k || pricePreview.monthlyRent10k || 0);
 }
 
 function formatBudgetValue(value, mode = state.budgetMode) {
@@ -6156,7 +5988,7 @@ function resetUserSettings() {
   }
   state.budget = 0;
   state.budgetMode = "monthly";
-  state.destination = "gangnam";
+  state.destination = DEFAULT_DESTINATION;
   state.destinationQuery = "";
   state.destinationLocation = null;
   state.persona = "single";
@@ -6213,7 +6045,7 @@ async function refreshAllData() {
   window.clearTimeout(state.refreshTimer);
   resetUserSettings();
   render();
-  resetMapToSeoul();
+  resetMapToCity();
 
   try {
     await loadAreas();

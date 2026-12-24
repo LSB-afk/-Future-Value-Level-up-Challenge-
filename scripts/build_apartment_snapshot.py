@@ -1,156 +1,190 @@
 #!/usr/bin/env python3
-"""Build a lightweight Seoul apartment complex snapshot for the map layer."""
+"""Build the Daejeon apartment complex snapshot for the map layer. No API key needed.
+
+The register has no coordinates, so each complex is placed with independent public
+sources and cross-checked. A complex that cannot be placed is left out, not guessed.
+"""
 
 from __future__ import annotations
 
+import csv
+import io
 import json
-import os
-import sys
+import math
+import re
+import statistics
+import zipfile
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from json import JSONDecodeError
-from urllib.error import URLError
-from urllib.request import urlopen
+
+from public_files import CITY, data_file, osm, position, read_csv, road_key
+
+OUTPUT_PATH = Path(__file__).resolve().parents[1] / "data" / "apartments.daejeon.snapshot.json"
+APARTMENT_KIND = "1"  # 단지종류: 1 아파트, 2 연립, 3 다세대
+NAME_ROAD_METERS = 250  # 같은 이름의 OSM 단지는 주소의 도로에서 이 거리 안에 있을 때만 쓴다
+AGREEMENT_METERS = 450  # 두 방법의 위치가 이보다 멀면 이름 일치를 버린다
+MAX_NUMBER_GAP = 20  # 건물번호는 도로 시작점에서 약 10m마다 1씩 커지므로 약 200m 이내만 보간한다
 
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "api"))
-
-from env_loader import load_dotenv  # noqa: E402
-
-
-load_dotenv()
-
-OUTPUT_PATH = ROOT / "data" / "apartments.seoul.snapshot.json"
-API_NAME = "OpenAptInfo"
-API_URL = "http://openapi.seoul.go.kr:8088/{key}/json/OpenAptInfo/{start}/{end}/"
-API_KEY_ENVS = ("SEOUL_OPEN_API_KEY", "SEOUL_API_KEY", "MOVEVALUE_SEOUL_OPEN_API_KEY")
+def meters(a: tuple[float, float], b: tuple[float, float]) -> float:
+    north = math.radians(a[0] - b[0])
+    east = math.radians(a[1] - b[1]) * math.cos(math.radians(a[0]))
+    return 6_371_009 * math.hypot(north, east)
 
 
-def api_key() -> str:
-    for name in API_KEY_ENVS:
-        value = os.getenv(name, "").strip()
-        if value:
-            return value
-    raise SystemExit(
-        "서울 열린데이터광장 API 키가 필요합니다. "
-        "예: SEOUL_OPEN_API_KEY=발급키 python3 scripts/build_apartment_snapshot.py"
-    )
+def segment_meters(point, start, end) -> float:
+    scale = math.cos(math.radians(point[0])) * 111_195
+    ax, ay = (start[1] - point[1]) * scale, (start[0] - point[0]) * 111_195
+    bx, by = (end[1] - point[1]) * scale, (end[0] - point[0]) * 111_195
+    dx, dy = bx - ax, by - ay
+    length = dx * dx + dy * dy
+    t = max(0.0, min(1.0, -(ax * dx + ay * dy) / length)) if length else 0.0
+    return math.hypot(ax + t * dx, ay + t * dy)
 
 
-def number(value, default=0):
-    try:
-        if value in {"", None}:
-            return default
-        return float(value)
-    except (TypeError, ValueError):
-        return default
+def center(points) -> tuple[float, float]:
+    points = list(points)
+    return statistics.median(p[0] for p in points), statistics.median(p[1] for p in points)
 
 
-def integer(value, default=0):
-    return int(round(number(value, default)))
+def plain_name(name: str) -> str:
+    return re.sub(r"아파트|[\s\u200e()·,.\-]", "", name or "").lower()
 
 
-def clean_date(value: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return ""
-    return text.split(" ")[0]
+def store_rows() -> list[dict]:
+    with zipfile.ZipFile(data_file("stores.zip")) as archive:
+        name = next(item for item in archive.namelist() if "대전" in item)
+        return list(csv.DictReader(io.StringIO(archive.read(name).decode("utf-8-sig"))))
 
 
-def normalize_row(row: dict) -> dict | None:
-    lat = number(row.get("YCRD"))
-    lng = number(row.get("XCRD"))
-    if not lat or not lng:
-        return None
+class Locator:
+    """주소 → 좌표. 상가정보의 필지·도로명 좌표, OSM 주소·단지명, 건물번호 보간 순으로 본다."""
 
-    approval_date = clean_date(row.get("USE_APRV_YMD"))
-    approval_year = integer(approval_date[:4], 0) if approval_date[:4].isdigit() else 0
-    address = row.get("APT_RDN_ADDR") or " ".join(
-        part for part in [row.get("CTPV_ADDR"), row.get("SGG_ADDR"), row.get("EMD_ADDR"), row.get("DADDR")] if part
-    )
+    def __init__(self, stores: list[dict]):
+        self.parcels, self.addresses = defaultdict(set), defaultdict(set)
+        for row in stores:
+            point = float(row["위도"]), float(row["경도"])
+            self.parcels[row["지번코드"].strip()].add(point)
+            if key := road_key(row["도로명주소"]):
+                self.addresses[key].add(point)
+        self.numbers = defaultdict(lambda: defaultdict(set))
+        for (road, number), points in self.addresses.items():
+            self.numbers[road][int(number.split("-")[0])] |= points
+        self.osm_addresses, self.names, self.roads = defaultdict(set), defaultdict(set), defaultdict(list)
+        for item in osm("osm-addresses.json"):
+            tags = item["tags"]
+            if tags.get("addr:street"):
+                self.osm_addresses[(tags["addr:street"].replace(" ", ""), tags["addr:housenumber"].strip())].add(position(item))
+        for item in osm("osm-places.json"):
+            tags, name = item["tags"], plain_name(item["tags"]["name"])
+            if (tags.get("landuse") == "residential" or tags.get("building") == "apartments") \
+                    and len(name) > 1 and not re.fullmatch(r"[\d동a-z]+", name):
+                self.names[name].add(position(item))
+        for way in osm("osm-roads.json"):
+            line = [(p["lat"], p["lon"]) for p in way["geometry"]]
+            self.roads[way["tags"]["name"].replace(" ", "")] += zip(line, line[1:])
 
+    def interpolate(self, key: tuple[str, str]) -> tuple[float, float] | None:
+        number = int(key[1].split("-")[0])
+        known = {n: center(points) for n, points in self.numbers.get(key[0], {}).items() if abs(n - number) <= MAX_NUMBER_GAP}
+        below, above = max((n for n in known if n <= number), default=None), min((n for n in known if n >= number), default=None)
+        if below is None or above is None or below == above:
+            nearest = below if above is None else above
+            return known.get(nearest)
+        ratio = (number - below) / (above - below)
+        return tuple(a + (b - a) * ratio for a, b in zip(known[below], known[above]))
+
+    def locate(self, address: str, parcel: str = "", names: tuple[str, ...] = ()) -> tuple[tuple[float, float], str] | None:
+        """(좌표, 정밀도). building=건물·단지 단위, street=같은 도로 건물번호로 추정(대체로 100m, 최대 약 500m 오차)."""
+        key = road_key(address)
+        road = re.sub(r"^\S+?구", "", key[0], count=1) if key else ""
+        exact = self.parcels.get(parcel) or self.addresses.get(key) or self.osm_addresses.get((road, key[1] if key else ""))
+        point = center(exact) if exact else None
+        estimate = point or (self.interpolate(key) if key else None)
+        named = []
+        for candidate in {p for name in names for p in self.names.get(plain_name(name), ())}:
+            distance = min((segment_meters(candidate, a, b) for a, b in self.roads.get(road, ())), default=math.inf)
+            if distance <= NAME_ROAD_METERS and (estimate is None or meters(candidate, estimate) <= AGREEMENT_METERS):
+                named.append((meters(candidate, estimate) if estimate else distance, candidate))
+        if named:
+            return min(named)[1], "building"
+        if point:
+            return point, "building"
+        return (estimate, "street") if estimate else None
+
+
+def display_name(row: dict) -> str:
+    """실거래 기록과 같은 이름을 쓰되, '아파트'만 빠진 이름은 도로명주소 표기로 보여 준다."""
+    name, road_name = row["단지명_공시가격"].strip(), row["단지명_도로명주소"].strip()
+    return road_name if road_name and plain_name(road_name) == plain_name(name) else name or road_name
+
+
+def build() -> dict:
+    locator = Locator(store_rows())
+    rows = [row for row in read_csv("complexes.csv")
+            if row["주소"].startswith(CITY) and row["단지종류"].strip() == APARTMENT_KIND]
+    apartments, missing = [], []
+    for row in rows:
+        _, district, dong, *lot = row["주소"].split()
+        road_address = f"{CITY} {district} {row['도로명주소'].strip()}"
+        names = tuple(row[column] for column in ("단지명_공시가격", "단지명_건축물대장", "단지명_도로명주소") if row[column].strip())
+        found = locator.locate(road_address, row["필지고유번호"].strip(), names)
+        if not found:
+            missing.append({"name": display_name(row), "address": road_address, "households": int(row["세대수"] or 0)})
+            continue
+        (lat, lng), precision = found
+        approval = row["사용승인일"].strip()
+        apartments.append({
+            "id": row["단지고유번호"].strip(),
+            "name": display_name(row),
+            "category": "아파트",
+            "address": road_address,
+            "district": district,
+            "dong": dong,
+            "jibun": lot[0] if lot else "",
+            "lat": round(lat, 7),
+            "lng": round(lng, 7),
+            "coordinatePrecision": precision,
+            "households": int(row["세대수"] or 0),
+            "buildingCount": int(row["동수"] or 0),
+            "approvalDate": approval,
+            "approvalYear": int(approval[:4]) if approval[:4].isdigit() else 0,
+        })
+    apartments.sort(key=lambda item: (item["district"], item["dong"], item["name"], item["id"]))
+    if len({item["id"] for item in apartments}) != len(apartments):
+        raise ValueError("단지고유번호가 중복됩니다.")
     return {
-        "id": str(row.get("APT_CD") or row.get("EPIS_MNG_NO") or row.get("SN")),
-        "name": str(row.get("APT_NM") or row.get("DADDR") or "이름 미상").strip(),
-        "category": str(row.get("CMPX_CLSF") or "공동주택").strip(),
-        "address": address.strip(),
-        "district": str(row.get("SGG_ADDR") or "").strip(),
-        "dong": str(row.get("EMD_ADDR") or "").strip(),
-        "lat": round(lat, 7),
-        "lng": round(lng, 7),
-        "households": integer(row.get("TNOHSH")),
-        "buildingCount": integer(row.get("WHOL_DONG_CNT")),
-        "approvalDate": approval_date,
-        "approvalYear": approval_year,
-        "housingType": str(row.get("HH_TYPE") or "").strip(),
-        "heating": str(row.get("MN_MTHD") or "").strip(),
-        "managementMethod": str(row.get("MNG_MTHD") or "").strip(),
-        "parkingCount": integer(row.get("PRK_CNTOM")),
-        "grossFloorAreaM2": round(number(row.get("GFA")), 2),
-        "sourceUpdatedAt": clean_date(row.get("MDFCN_YMD")),
-    }
-
-
-def fetch_page(key: str, start: int, end: int) -> dict:
-    url = API_URL.format(key=key, start=start, end=end)
-    try:
-        with urlopen(url, timeout=20) as response:  # noqa: S310 - official public API endpoint.
-            body = response.read().decode("utf-8")
-            return json.loads(body)
-    except URLError as exc:
-        raise SystemExit(f"서울 공동주택 API 호출 실패: {exc}") from exc
-    except JSONDecodeError as exc:
-        preview = body[:180].replace("\n", " ")
-        raise SystemExit(f"서울 공동주택 API가 JSON이 아닌 응답을 반환했습니다: {preview}") from exc
-
-
-def fetch_all(key: str) -> tuple[list[dict], int, bool]:
-    page_size = 5 if key == "sample" else 1000
-    first = fetch_page(key, 1, 1)
-    root = first.get(API_NAME, {})
-    total = int(root.get("list_total_count") or 0)
-    if total <= 0:
-        raise SystemExit(f"서울 공동주택 API 응답에 총 건수가 없습니다: {first}")
-
-    apartments: list[dict] = []
-    if key == "sample":
-        payload = fetch_page(key, 1, 5)
-        rows = payload.get(API_NAME, {}).get("row", [])
-        apartments.extend(item for row in rows if (item := normalize_row(row)))
-        return apartments, total, False
-
-    for start in range(1, total + 1, page_size):
-        end = min(start + page_size - 1, total)
-        payload = fetch_page(key, start, end)
-        rows = payload.get(API_NAME, {}).get("row", [])
-        apartments.extend(item for row in rows if (item := normalize_row(row)))
-    return apartments, total, True
-
-
-def main() -> None:
-    key = api_key()
-    apartments, total, complete = fetch_all(key)
-    apartments.sort(key=lambda item: (item["district"], item["dong"], item["name"]))
-    payload = {
         "meta": {
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "source": {
-                "name": "서울시 공동주택 아파트 정보",
-                "url": "https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do",
-                "apiName": API_NAME,
-                "endpoint": "http://openapi.seoul.go.kr:8088/{KEY}/json/OpenAptInfo/{START_INDEX}/{END_INDEX}/",
+                "name": "한국부동산원 공동주택 단지 식별정보",
+                "url": "https://www.data.go.kr/data/15106861/fileData.do",
+                "edition": "2026-08-31",
             },
-            "totalRecords": total,
+            "coordinateSources": [
+                {"name": "소상공인시장진흥공단 상가(상권)정보 2026-09", "url": "https://www.data.go.kr/data/15083033/fileData.do"},
+                {"name": "© OpenStreetMap contributors (ODbL)", "url": "https://www.openstreetmap.org/copyright"},
+            ],
+            "totalRecords": len(rows),
             "recordsWithCoordinates": len(apartments),
-            "complete": complete,
-            "coordinateFields": {"lat": "YCRD", "lng": "XCRD"},
-            "note": "지도 표시를 위해 단지명, 주소, 좌표, 세대수, 동수, 사용승인일, 주차대수만 정규화한 파생 스냅샷입니다. sample 키로 생성한 경우 전체가 아니라 5건 미리보기입니다.",
+            "coordinatePrecision": dict(Counter(item["coordinatePrecision"] for item in apartments)),
+            "withoutCoordinates": missing,
+            "complete": True,
+            "note": ("대전광역시 아파트 단지의 이름·주소·세대수·동수·사용승인일입니다. 원천에 좌표가 없어 같은 필지나 도로명주소의 "
+                     "공개 좌표를 붙였고, street는 같은 도로의 건물번호로 추정한 대략 위치입니다. 위치를 찾지 못한 단지는 제외했습니다. "
+                     "난방·주차·관리방식은 원천에 없어 비워 둡니다."),
         },
         "apartments": apartments,
     }
-    OUTPUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"Wrote {len(apartments):,}/{total:,} apartments to {OUTPUT_PATH}")
+
+
+def main() -> None:
+    payload = build()
+    OUTPUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    meta = payload["meta"]
+    print(f"wrote {OUTPUT_PATH.name}: {meta['recordsWithCoordinates']:,}/{meta['totalRecords']:,} {meta['coordinatePrecision']}")
+    print("no coordinates:", [(item["name"], item["households"]) for item in meta["withoutCoordinates"]])
 
 
 if __name__ == "__main__":

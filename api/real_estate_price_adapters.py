@@ -38,33 +38,7 @@ KAKAO_KEY_ENVS = ("KAKAO_REST_API_KEY", "MOVEVALUE_KAKAO_REST_API_KEY")
 MOLIT_REQUEST_TIMEOUT_SECONDS = max(3, int(os.getenv("MOLIT_REQUEST_TIMEOUT_SECONDS", "6") or 6))
 MOLIT_FETCH_WORKERS = max(1, min(8, int(os.getenv("MOLIT_FETCH_WORKERS", "6") or 6)))
 
-SEOUL_LAWD_CODES = {
-    "종로구": "11110",
-    "중구": "11140",
-    "용산구": "11170",
-    "성동구": "11200",
-    "광진구": "11215",
-    "동대문구": "11230",
-    "중랑구": "11260",
-    "성북구": "11290",
-    "강북구": "11305",
-    "도봉구": "11320",
-    "노원구": "11350",
-    "은평구": "11380",
-    "서대문구": "11410",
-    "마포구": "11440",
-    "양천구": "11470",
-    "강서구": "11500",
-    "구로구": "11530",
-    "금천구": "11545",
-    "영등포구": "11560",
-    "동작구": "11590",
-    "관악구": "11620",
-    "서초구": "11650",
-    "강남구": "11680",
-    "송파구": "11710",
-    "강동구": "11740",
-}
+LAWD_CODES = {"동구": "30110", "중구": "30140", "서구": "30170", "유성구": "30200", "대덕구": "30230"}
 
 
 def env_key(*names: str) -> str:
@@ -84,14 +58,9 @@ def price_credential_status() -> dict[str, bool]:
 
 
 def lawd_code_for(apartment: dict[str, Any]) -> str:
-    district = str(apartment.get("district") or "")
-    if district in SEOUL_LAWD_CODES:
-        return SEOUL_LAWD_CODES[district]
-    address = str(apartment.get("address") or "")
-    for name, code in SEOUL_LAWD_CODES.items():
-        if name in address:
-            return code
-    return ""
+    # 동·중·서구는 다른 광역시에도 있으므로 주소에서는 '대전' 바로 뒤의 구만 쓴다.
+    match = re.search(r"대전(?:광역시|시)?\s*(\S+?구)", str(apartment.get("address") or ""))
+    return LAWD_CODES.get(str(apartment.get("district") or ""), "") or LAWD_CODES.get(match.group(1) if match else "", "")
 
 
 def recent_deal_months(count: int = 12) -> list[str]:

@@ -116,7 +116,7 @@ if __name__ == "__main__":
     props = feature.get("properties", feature)
     first = quote(str(props.get("id") or feature.get("id")))
     origin = quote(str(props.get("address") or props.get("representativeAddress") or ""))
-    destination = quote("서울특별시 강남구 역삼동")
+    destination = quote("대전광역시 서구 둔산동")
     checks = [
         "/api/health",
         "/api/areas",
@@ -137,7 +137,7 @@ if __name__ == "__main__":
     assert handle("/api/jeonse-verdict", "POST", "[]")[0] == 400
     assert handle("/api/nope", "POST", "{}")[0] == 404
     verdict_body = json.dumps({
-        "property": {"housingType": "apartment", "address": "서울 예시구"},
+        "property": {"housingType": "apartment", "address": "대전 예시구"},
         "deposit10k": 42000,
         "price": {"basis": "market", "value10k": 90000, "source": "input"},
     })
@@ -154,6 +154,6 @@ if __name__ == "__main__":
     multi["deposit10k"] = None
     status, body = handle("/api/jeonse-verdict", "POST", json.dumps(multi))
     assert status == 200 and json.loads(body)["ltv"]["deposit10k"] is None, body
-    status, body = handle("/api/deposit-priority", "POST", json.dumps({"deposit10k": 30000, "address": "서울특별시 성동구"}))
+    status, body = handle("/api/deposit-priority", "POST", json.dumps({"deposit10k": 30000, "address": "대전광역시 서구"}))
     assert status == 200, (status, body[:300])
     print("static_dispatcher self-check OK")

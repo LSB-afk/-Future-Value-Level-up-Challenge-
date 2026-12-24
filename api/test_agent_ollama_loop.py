@@ -65,7 +65,7 @@ def chat(content=None, tool_calls=None, prompt_tokens=40, eval_tokens=20):
 
 # 1. 도구를 한 번 호출한 뒤 답하는 정상 흐름
 calls = install_fake_ollama([
-    chat(tool_calls=[{"function": {"name": "lookup_apartment", "arguments": {"query": "논현동부센트레빌"}}}]),
+    chat(tool_calls=[{"function": {"name": "lookup_apartment", "arguments": {"query": "수정타운"}}}]),
     chat(content="전세가율 기준으로 여력이 있습니다."),
 ])
 result = agent_ollama.agent_chat([{"role": "user", "content": "이 단지 깡통이야?"}], context="테스트 맥락")
@@ -88,7 +88,7 @@ sent = chat_calls[1]["body"]["messages"]
 assert sent[-1]["role"] == "tool", sent[-1]
 assert sent[-1]["tool_name"] == "lookup_apartment"
 payload = json.loads(sent[-1]["content"])
-assert payload["name"] == "논현동부센트레빌", payload
+assert payload["name"] == "수정타운", payload
 
 # 시스템 프롬프트가 첫 메시지로 붙고 화면 맥락이 들어간다
 assert sent[0]["role"] == "system"
@@ -107,17 +107,17 @@ assert tools[0]["function"]["parameters"]["type"] == "object", tools[0]
 
 # 2. arguments가 JSON 문자열로 와도(버전·모델 차이) 도구가 돈다
 install_fake_ollama([
-    chat(tool_calls=[{"function": {"name": "lookup_apartment", "arguments": '{"query": "논현동부센트레빌"}'}}]),
+    chat(tool_calls=[{"function": {"name": "lookup_apartment", "arguments": '{"query": "수정타운"}'}}]),
     chat(content="찾았습니다."),
 ])
 result = agent_ollama.agent_chat([{"role": "user", "content": "찾아줘"}])
-assert result["ok"] is True and result["toolTrace"][0]["input"] == {"query": "논현동부센트레빌"}, result
+assert result["ok"] is True and result["toolTrace"][0]["input"] == {"query": "수정타운"}, result
 
 # 3. 여러 도구를 한 턴에 부르면 각각 tool 메시지로 회신된다
 calls = install_fake_ollama([
     chat(tool_calls=[
-        {"function": {"name": "apartment_snapshot", "arguments": {"apartment_id": "A13593908"}}},
-        {"function": {"name": "jeonse_safeguard", "arguments": {"apartment_id": "A13593908"}}},
+        {"function": {"name": "apartment_snapshot", "arguments": {"apartment_id": "30170100011669"}}},
+        {"function": {"name": "jeonse_safeguard", "arguments": {"apartment_id": "30170100011669"}}},
     ]),
     chat(content="확인했습니다."),
 ])
@@ -176,7 +176,7 @@ assert result["answer"].startswith("답을 제대로 만들지 못했습니다")
 
 # 6. 도구만 계속 부르면 상한에서 멈춘다 (무한 루프 방지)
 install_fake_ollama([
-    chat(tool_calls=[{"function": {"name": "lookup_apartment", "arguments": {"query": "논현동부센트레빌"}}}])
+    chat(tool_calls=[{"function": {"name": "lookup_apartment", "arguments": {"query": "수정타운"}}}])
     for _ in range(agent_ollama.MAX_TURNS)
 ])
 result = agent_ollama.agent_chat([{"role": "user", "content": "루프"}])

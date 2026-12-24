@@ -87,7 +87,7 @@ const reviewMap = (() => {
       search.setAttribute("aria-expanded","true");
       list.innerHTML = results.map((item,i) => `<button type="button" data-complex="${i}">
         <strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.address || item.district)}</small>
-      </button>`).join("") || `<p>${term ? "일치하는 단지가 없습니다. 도로명이나 동 이름을 확인하세요." : "서울 아파트 " + formatNumber(state.apartmentCandidates.length) + "개 단지에서 검색합니다."}</p>`;
+      </button>`).join("") || `<p>${term ? "일치하는 단지가 없습니다. 도로명이나 동 이름을 확인하세요." : "대전 아파트 " + formatNumber(state.apartmentCandidates.length) + "개 단지에서 검색합니다."}</p>`;
     }
     function choose(item) {
       if (!item) return;

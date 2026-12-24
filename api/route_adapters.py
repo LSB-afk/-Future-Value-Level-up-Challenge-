@@ -290,7 +290,7 @@ def resolve_location(query: str, known_locations: dict[str, dict[str, Any]]) -> 
         return kakao
 
     raise ValueError(
-        f"'{value}' 좌표 변환 실패. 상세 주소 검색은 {KAKAO_KEY_ENV} 필요. 키 없을 시 기본 제공 대표 주소·생활권명·목적지명 또는 '37.5405,127.0692' 형식 좌표 입력"
+        f"'{value}' 좌표 변환 실패. 상세 주소 검색은 {KAKAO_KEY_ENV} 필요. 키 없을 시 기본 제공 대표 주소·생활권명·목적지명 또는 '36.3514,127.3866' 형식 좌표 입력"
     )
 
 
@@ -942,7 +942,7 @@ def fallback_route(
         walk_meters = round(min(1800, 350 + direct_km * 75))
         summary = {
             "totalMinutes": total_minutes,
-            "fare": 1550 if direct_km < 10 else 1750,
+            "fare": 1550 if direct_km < 10 else 1650,  # 대전 도시철도 교통카드 1·2구간(대전시 공공요금, 2026-12-24 확인)
             "distanceMeters": distance_meters,
             "totalWalkMeters": walk_meters,
             "transferCount": 1 if direct_km > 7 else 0,

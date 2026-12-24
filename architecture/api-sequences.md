@@ -78,18 +78,12 @@ sequenceDiagram
     participant Map as Leaflet Map
     participant API as /api/apartments
     participant Adapter as apartment_adapters.py
-    participant Seoul as Seoul OpenAptInfo API
-    participant Snapshot as apartments.seoul.snapshot.json
+    participant Snapshot as apartments.daejeon.snapshot.json
 
     Map->>API: bounds, zoom, cluster
     API->>Adapter: apartments_response()
-    alt SEOUL_OPEN_API_KEY 있음
-        Adapter->>Seoul: live API 호출
-        Seoul-->>Adapter: 전체 단지 데이터
-    else 키 없음 또는 호출 실패
-        Adapter->>Snapshot: 제한 스냅샷 로드
-        Snapshot-->>Adapter: 단지 5건 미리보기
-    end
+    Adapter->>Snapshot: 대전 단지 1,047곳 로드
+    Snapshot-->>Adapter: 단지와 좌표 정밀도
     Adapter->>Adapter: bounds 필터링
     Adapter->>Adapter: zoom 기준 클러스터링
     Adapter->>Adapter: pricePreview 생성

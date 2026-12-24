@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from apartment_adapters import apartment_credential_status, apartments_response, load_apartment_dataset
+from apartment_adapters import apartments_response, load_apartment_dataset
 from deposit_priority import region_from_address, repayment_priority
 from jeonse_verdict import evaluate as evaluate_jeonse, validate_input as validate_jeonse_input
 from listing_feed import listings_for
@@ -28,11 +28,10 @@ import precontract_routes
 from kakao_safety_adapters import kakao_safety_response, kakao_safety_status
 from kakao_soc_adapters import kakao_soc_response, kakao_soc_status
 from property_adapters import property_agent_response, property_detail_response
-from property_model import build_property_preview, nearest_living_area
+from property_model import DEFAULT_DESTINATION, build_property_preview, nearest_living_area
 from public_cctv_adapters import public_cctv_response, public_cctv_status
 from real_estate_price_adapters import price_credential_status
 from route_adapters import build_commute_route, credential_status, resolve_location, search_locations_with_kakao
-from seoul_air_adapters import seoul_air_response, seoul_air_status
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,24 +46,15 @@ TMAP_TRANSIT_SOURCE_META = {
 
 
 DESTINATIONS = {
-    "gangnam": {"label": "강남 업무지구", "address": "서울 강남구 역삼동", "lat": 37.4979, "lng": 127.0276},
-    "yeouido": {"label": "여의도", "address": "서울 영등포구 여의도동", "lat": 37.5219, "lng": 126.9245},
-    "seoulStation": {"label": "서울역/도심", "address": "서울 중구 봉래동2가", "lat": 37.5563, "lng": 126.9723},
-    "digital": {"label": "구로디지털단지", "address": "서울 구로구 구로동", "lat": 37.4853, "lng": 126.9015},
-    "pangyo": {"label": "판교", "address": "경기도 성남시 분당구 삼평동", "lat": 37.3947, "lng": 127.1112},
+    "dunsan": {"label": "둔산·시청", "address": "대전 서구 둔산동", "lat": 36.3514, "lng": 127.3866},
+    "daejeonStation": {"label": "대전역·원도심", "address": "대전 동구 정동", "lat": 36.3322, "lng": 127.4346},
+    "daedeok": {"label": "대덕연구단지", "address": "대전 유성구 가정동", "lat": 36.3848, "lng": 127.3678},
+    "technoValley": {"label": "대덕테크노밸리", "address": "대전 유성구 관평동", "lat": 36.4231, "lng": 127.3888},
+    "yuseong": {"label": "유성온천·충남대", "address": "대전 유성구 봉명동", "lat": 36.3537, "lng": 127.3416},
 }
-AREA_ADDRESSES = {
-    "konkuk": "서울 광진구 화양동",
-    "sillim": "서울 관악구 신림동",
-    "cheongnyangni": "서울 동대문구 청량리동",
-    "wangsimni": "서울 성동구 행당동",
-    "guro": "서울 구로구 구로동",
-    "gongdeok": "서울 마포구 공덕동",
-    "magok": "서울 강서구 마곡동",
-    "sangam": "서울 마포구 상암동",
-    "gimpoairport": "서울 강서구 공항동",
-}
-
+CITY = "대전광역시"
+DISTRICTS = ("동구", "중구", "서구", "유성구", "대덕구")
+CITY_CENTER = (36.3504, 127.3845)
 VALID_PERSONAS = {"single", "family", "newlywed", "senior"}
 VALID_BUDGET_MODES = {"monthly", "jeonse", "sale"}
 BUDGET_LIMITS = {
@@ -389,9 +379,9 @@ def normalize_query(raw: dict[str, list[str]]) -> Query:
             value = default
         return clamp(value, minimum, maximum) if math.isfinite(value) else default
 
-    destination = raw.get("destination", ["gangnam"])[0]
+    destination = raw.get("destination", [DEFAULT_DESTINATION])[0]
     if destination not in DESTINATIONS:
-        destination = "gangnam"
+        destination = DEFAULT_DESTINATION
 
     destination_query = raw.get("destinationQuery", [""])[0].strip()
     destination_address = raw.get("destinationAddress", [""])[0].strip()
@@ -494,15 +484,17 @@ def compact_location_text(value: object) -> str:
     return re.sub(r"\s+", "", str(value or "")).lower()
 
 
-def seoul_dong_parts(*values: object) -> dict:
+def daejeon_dong_parts(*values: object) -> dict:
     text = " ".join(str(value or "") for value in values)
     compact = compact_location_text(text)
-    district_match = re.search(r"서울(?:특별시|시)?([가-힣]+구)", compact)
+    # 동·중·서구는 다른 광역시에도 있어 '대전' 바로 뒤에 온 구만 인정한다.
+    district_match = re.search(rf"대전(?:광역시|시)?({'|'.join(DISTRICTS)})", compact)
     tail = compact[district_match.end():] if district_match else ""
-    dong_match = re.search(r"([가-힣]+동(?:\d가)?)", tail) if district_match else None
-    road_match = re.search(r"([가-힣0-9]+(?:대로|로|길)(?:\d+길)?)", tail) if district_match else None
+    # '도안동로'·'변동중로'·'대동천우안길'의 '동'을 법정동으로 읽지 않는다.
+    dong_match = re.search(r"([가-힣]+?동)(?!로|[중서]로|천[좌우])", tail)
+    road_match = re.search(r"([가-힣0-9]+(?:대로|로|길)(?:\d+번?길)?)", tail)
     return {
-        "ok": bool("서울" in compact and district_match and (dong_match or road_match)),
+        "ok": bool(district_match and (dong_match or road_match)),
         "district": district_match.group(1) if district_match else "",
         "dong": dong_match.group(1) if dong_match else "",
         "road": road_match.group(1) if road_match else "",
@@ -515,60 +507,13 @@ def _average_location(items: list[dict]) -> tuple[float, float]:
     return sum(lat_values) / len(lat_values), sum(lng_values) / len(lng_values)
 
 
-SEOUL_DISTRICT_DISPLAY_ORDER = [
-    "강서구",
-    "강북구",
-    "영등포구",
-    "양천구",
-    "성동구",
-    "동대문구",
-    "중랑구",
-    "강남구",
-    "종로구",
-    "강동구",
-    "관악구",
-    "광진구",
-    "구로구",
-    "금천구",
-    "노원구",
-    "도봉구",
-    "동작구",
-    "마포구",
-    "서대문구",
-    "서초구",
-    "성북구",
-    "송파구",
-    "용산구",
-    "은평구",
-    "중구",
-]
-
-
 def _scope_match_text(*values: object) -> str:
-    return compact_location_text(" ".join(str(value or "") for value in values)).replace("서울특별시", "서울시")
+    return compact_location_text(" ".join(str(value or "") for value in values)).replace("대전광역시", "대전시")
 
 
-def _district_sort_key(district: str) -> tuple[int, str]:
-    try:
-        return (SEOUL_DISTRICT_DISPLAY_ORDER.index(district), district)
-    except ValueError:
-        return (len(SEOUL_DISTRICT_DISPLAY_ORDER), district)
-
-
-def _find_district_in_query(compact_query: str, districts: list[str]) -> str:
-    for district in sorted(districts, key=len, reverse=True):
-        district_compact = _scope_match_text(district)
-        if district_compact and district_compact in compact_query:
-            return district
-    return ""
-
-
-def _find_dong_in_query(compact_query: str, dongs: list[str]) -> str:
-    for dong in sorted(dongs, key=len, reverse=True):
-        dong_compact = _scope_match_text(dong)
-        if dong_compact and dong_compact in compact_query:
-            return dong
-    return ""
+def _leading_name(text: str, names: list[str]) -> str:
+    """text가 시작하는 이름. '부산 동구', '강동구', '신천동'이 동구·천동으로 읽히지 않게 앞에서부터만 맞춘다."""
+    return next((name for name in sorted(names, key=len, reverse=True) if text.startswith(name)), "")
 
 
 def hierarchical_local_location_suggestions(query: str, limit: int) -> list[dict]:
@@ -588,22 +533,24 @@ def hierarchical_local_location_suggestions(query: str, limit: int) -> list[dict
         if dong:
             by_dong.setdefault((district, dong), []).append(apartment)
 
-    districts = sorted(by_district, key=_district_sort_key)
-    selected_district = _find_district_in_query(compact_query, districts)
+    districts = sorted(by_district, key=DISTRICTS.index)
+    scope = re.sub(r"^대전시?", "", compact_query)
+    selected_district = _leading_name(scope, districts)
+    district_tail = scope[len(selected_district):]
     dongs = sorted({dong for district, dong in by_dong if district == selected_district}) if selected_district else []
-    selected_dong = _find_dong_in_query(compact_query, dongs) if dongs else ""
+    selected_dong = _leading_name(district_tail, dongs)
     suggestions: list[dict] = []
 
     if not selected_district:
-        city_query = compact_query in {"서", "서울", "서울시", "서울특별시"} or "서울시".startswith(compact_query)
+        city_query = "대전시".startswith(compact_query)
         if city_query:
             suggestions.append(
                 {
                     "type": "city",
-                    "label": "서울시",
-                    "address": "서울시",
-                    "lat": 37.5665,
-                    "lng": 126.9780,
+                    "label": "대전시",
+                    "address": "대전시",
+                    "lat": CITY_CENTER[0],
+                    "lng": CITY_CENTER[1],
                     "district": "",
                     "dong": "",
                     "source": "local_city_scope",
@@ -612,8 +559,8 @@ def hierarchical_local_location_suggestions(query: str, limit: int) -> list[dict
                 }
             )
         for district in districts:
-            label = f"서울시 {district}"
-            match_text = _scope_match_text(label, label.replace("서울시", "서울특별시"), label.replace("서울시", "서울"))
+            label = f"대전시 {district}"
+            match_text = _scope_match_text(label, label.replace("대전시", "대전"))
             if not city_query and compact_query not in match_text:
                 continue
             lat, lng = _average_location(by_district[district])
@@ -636,12 +583,10 @@ def hierarchical_local_location_suggestions(query: str, limit: int) -> list[dict
         return suggestions[:limit]
 
     district_items = by_district[selected_district]
-    district_label = f"서울시 {selected_district}"
+    district_label = f"대전시 {selected_district}"
     district_lat, district_lng = _average_location(district_items)
 
     if not selected_dong:
-        district_index = compact_query.find(_scope_match_text(selected_district))
-        district_tail = compact_query[district_index + len(_scope_match_text(selected_district)):] if district_index >= 0 else ""
         if not district_tail:
             suggestions.append(
                 {
@@ -659,7 +604,7 @@ def hierarchical_local_location_suggestions(query: str, limit: int) -> list[dict
             )
         for dong in dongs:
             label = f"{selected_district} {dong}"
-            address = f"서울시 {selected_district} {dong}"
+            address = f"대전시 {selected_district} {dong}"
             if compact_query not in _scope_match_text(address, label) and not _scope_match_text(address).startswith(compact_query):
                 continue
             dong_lat, dong_lng = _average_location(by_dong[(selected_district, dong)])
@@ -686,7 +631,7 @@ def hierarchical_local_location_suggestions(query: str, limit: int) -> list[dict
         key=lambda item: (-(int(item.get("households") or 0)), str(item.get("name") or "")),
     )
     dong_label = f"{selected_district} {selected_dong}"
-    dong_address = f"서울시 {selected_district} {selected_dong}"
+    dong_address = f"대전시 {selected_district} {selected_dong}"
     dong_lat, dong_lng = _average_location(dong_items)
     suggestions.append(
         {
@@ -705,78 +650,8 @@ def hierarchical_local_location_suggestions(query: str, limit: int) -> list[dict
     return suggestions[:limit]
 
 
-def local_location_suggestions(query: str, limit: int) -> list[dict]:
-    return hierarchical_local_location_suggestions(query, limit)
-    compact_query = compact_location_text(query).replace("서울특별시", "서울")
-    if not compact_query:
-        return []
-
-    apartment_dataset, _, _ = load_apartment_dataset()
-    by_district: dict[str, list[dict]] = {}
-    by_dong: dict[tuple[str, str], list[dict]] = {}
-    for apartment in apartment_dataset.get("apartments", []):
-        district = str(apartment.get("district") or "").strip()
-        dong = str(apartment.get("dong") or "").strip()
-        if not district or apartment.get("lat") is None or apartment.get("lng") is None:
-            continue
-        by_district.setdefault(district, []).append(apartment)
-        if dong:
-            by_dong.setdefault((district, dong), []).append(apartment)
-
-    suggestions: list[dict] = []
-    for district, items in sorted(by_district.items()):
-        label = f"서울특별시 {district}"
-        match_blob = f"{label} {label.replace('서울특별시', '서울')}"
-        if compact_query not in compact_location_text(match_blob):
-            continue
-
-        lat, lng = _average_location(items)
-        suggestions.append(
-            {
-                "type": "district",
-                "label": label,
-                "address": label,
-                "lat": lat,
-                "lng": lng,
-                "district": district,
-                "dong": "",
-                "source": "local_apartment_district",
-                "selectable": False,
-                "hint": "동까지 선택해야 이동 가능",
-            }
-        )
-        for (dong_district, dong), dong_items in sorted(by_dong.items()):
-            if dong_district != district:
-                continue
-            dong_label = f"서울특별시 {district} {dong}"
-            dong_blob = f"{dong_label} {dong_label.replace('서울특별시', '서울')}"
-            if compact_query not in compact_location_text(dong_blob) and compact_query not in compact_location_text(match_blob):
-                continue
-            dong_lat, dong_lng = _average_location(dong_items)
-            suggestions.append(
-                {
-                    "type": "dong",
-                    "label": dong_label,
-                    "address": dong_label,
-                    "lat": dong_lat,
-                    "lng": dong_lng,
-                    "district": district,
-                    "dong": dong,
-                    "source": "local_apartment_dong",
-                    "selectable": True,
-                    "hint": "서울 구·동 기준 위치",
-                }
-            )
-            if len(suggestions) >= limit:
-                break
-        if len(suggestions) >= limit:
-            break
-
-    return suggestions[:limit]
-
-
 def normalize_location_suggestion(location: dict) -> dict:
-    parts = seoul_dong_parts(location.get("address"), location.get("roadAddress"), location.get("label"))
+    parts = daejeon_dong_parts(location.get("address"), location.get("roadAddress"), location.get("label"))
     address = str(location.get("address") or location.get("roadAddress") or location.get("label") or "")
     source = str(location.get("source") or "")
     return {
@@ -791,7 +666,7 @@ def normalize_location_suggestion(location: dict) -> dict:
         "category": location.get("category", ""),
         "source": source,
         "selectable": parts["ok"],
-        "hint": "장소 주소의 서울 구·동 확인됨" if parts["ok"] else "서울 구·동 확인 후보만 이동 가능",
+        "hint": "장소 주소의 대전 구·동 확인됨" if parts["ok"] else "대전 구·동 확인 후보만 이동 가능",
     }
 
 
@@ -828,7 +703,7 @@ def local_apartment_name_suggestions(query: str, limit: int) -> list[dict]:
             {
                 "type": "apartment",
                 "label": f"{dong} {name}",
-                "address": str(apartment.get("address") or f"서울시 {district} {dong}"),
+                "address": str(apartment.get("address") or f"대전시 {district} {dong}"),
                 "lat": apartment.get("lat"),
                 "lng": apartment.get("lng"),
                 "district": district,
@@ -851,12 +726,12 @@ def location_suggestions_response(raw: dict[str, list[str]]) -> dict:
         limit = 8
     limit = max(1, min(limit, 30))
 
-    suggestions = local_location_suggestions(query, limit)
+    suggestions = hierarchical_local_location_suggestions(query, limit)
     compact_query = compact_location_text(query)
     has_scope_drilldown = any(item.get("drilldown") for item in suggestions)
     should_search_kakao = (
         len(compact_query) >= 2
-        and compact_query not in {"서울", "서울시", "서울특별시"}
+        and compact_query not in {"대전", "대전시", "대전광역시"}
         and not has_scope_drilldown
     )
     if should_search_kakao and len(suggestions) < limit:
@@ -870,11 +745,7 @@ def location_suggestions_response(raw: dict[str, list[str]]) -> dict:
     if should_search_kakao and not suggestions and compact_query.endswith("역"):
         # Only exact names with an existing reference point. These are nearby
         # centers, not verified station exits or walking routes.
-        stations = {"강남역": DESTINATIONS["gangnam"], "서울역": DESTINATIONS["seoulStation"]}
-        for area in load_dataset()["areas"]:
-            if area.get("station") and AREA_ADDRESSES.get(area["id"]):
-                stations[area["station"]] = {**area, "address": AREA_ADDRESSES[area["id"]]}
-        station = stations.get(compact_query)
+        station = next((item for item in load_dataset()["stations"] if item["name"] == compact_query), None)
         if station:
             nearby = normalize_location_suggestion({
                 "label": f"{compact_query} 인근", "address": station["address"], "source": "local_station",
@@ -903,11 +774,11 @@ def location_suggestions_response(raw: dict[str, list[str]]) -> dict:
         if not credential_status().get("kakao"):
             hint = "일치하는 장소를 찾지 못했습니다. 가까운 동 이름이나 구와 동을 함께 입력하세요."
         else:
-            hint = "검색 결과 없음. 서울특별시 내 '구 + 동' 또는 도로명 주소 입력 필요"
+            hint = "검색 결과 없음. 대전광역시 내 '구 + 동' 또는 도로명 주소 입력 필요"
     return {
         "ok": True,
         "query": query,
-        "requires": "서울특별시 + 구 + 동",
+        "requires": "대전광역시 + 구 + 동",
         "hint": hint,
         "suggestions": deduped[:limit],
         "integrations": credential_status(),
@@ -917,8 +788,8 @@ def location_suggestions_response(raw: dict[str, list[str]]) -> dict:
 def validate_destination_scope(label: str, address: str = "") -> None:
     if not label and not address:
         return
-    if not seoul_dong_parts(label, address)["ok"]:
-        raise ValueError("회사/목적지: 서울특별시 + 구 + 동까지 확인되는 주소·장소 선택 필요")
+    if not daejeon_dong_parts(label, address)["ok"]:
+        raise ValueError("회사/목적지: 대전광역시 + 구 + 동까지 확인되는 주소·장소 선택 필요")
 
 
 def decorate_dataset(dataset: dict) -> dict:
@@ -931,7 +802,7 @@ def decorate_dataset(dataset: dict) -> dict:
     decorated["areas"] = [
         {
             **area,
-            "representativeAddress": AREA_ADDRESSES.get(area["id"], f"{area.get('district', '')} {area.get('station', '')}".strip()),
+            "representativeAddress": area.get("address") or area.get("district", ""),
         }
         for area in dataset.get("areas", [])
     ]
@@ -948,21 +819,20 @@ def known_locations() -> dict[str, dict]:
         locations[value["label"]] = locations[key]
         locations[value["address"]] = locations[key]
     for area in dataset.get("areas", []):
-        address = AREA_ADDRESSES.get(area["id"], "")
+        address = area.get("address", "")
         location = {
             "label": area["name"],
             "address": address,
             "name": area["name"],
-            "station": area.get("station", ""),
             "lat": area["lat"],
             "lng": area["lng"],
         }
-        locations[area["id"]] = location
+        locations.setdefault(area["id"], location)  # dunsan·yuseong은 목적지 id와 겹친다. 목적지가 우선이다.
         locations[area["name"]] = location
         if address:
             locations[address] = location
-        if area.get("station"):
-            locations[area["station"]] = location
+    for station in dataset.get("stations", []):
+        locations[station["name"]] = {"label": station["name"], **station}
 
     apartment_dataset, _, _ = load_apartment_dataset()
     dong_groups: dict[tuple[str, str], list[dict]] = {}
@@ -985,7 +855,7 @@ def known_locations() -> dict[str, dict]:
             dong_groups.setdefault((district, dong), []).append(apartment)
     for (district, dong), apartments in dong_groups.items():
         lat, lng = _average_location(apartments)
-        address = f"서울특별시 {district} {dong}"
+        address = f"{CITY} {district} {dong}"
         location = {
             "label": address,
             "address": address,
@@ -994,7 +864,7 @@ def known_locations() -> dict[str, dict]:
             "lng": lng,
         }
         locations[address] = location
-        locations[address.replace("서울특별시", "서울")] = location
+        locations[address.replace(CITY, "대전")] = location
     return locations
 
 
@@ -1005,7 +875,7 @@ def score_area(area: dict, query: Query) -> dict:
         "destination": query.destination,
         "destinationLabel": query.destination_location.get("label") or DESTINATIONS[query.destination]["label"],
         "destinationAddress": query.destination_location.get("address") or DESTINATIONS[query.destination]["address"],
-        "representativeAddress": AREA_ADDRESSES.get(area["id"], f"{area.get('district', '')} {area.get('station', '')}".strip()),
+        "representativeAddress": area.get("address") or area.get("district", ""),
         "baseServiceScore": area.get("serviceScore"),
     }
 
@@ -1065,7 +935,7 @@ def score_apartment(apartment: dict, query: Query, price_areas: dict | None = No
     area = nearest_living_area(apartment)
     if price_areas is None:
         price_areas = price_area_index(load_dataset()["areas"])
-    district = re.sub(r"^서울(?:특별시)?\s*", "", apartment.get("district") or "")
+    district = apartment.get("district") or ""
     price_area = price_areas.get((district, apartment.get("dong")), {})
     scores = matching_scores(apartment, area, query, price_area)
     # Use the same geographic boundary for the detail panel as for ranking.
@@ -1126,8 +996,6 @@ def apartment_recommendations(query: Query) -> dict:
             "apartmentSourceMode": source_mode,
             "apartmentSourceError": source_error,
             "apartmentDataComplete": bool(apartment_meta.get("complete")),
-            "prototypeExpanded": bool(apartment_meta.get("prototypeExpanded")),
-            "prototypeRecords": int(apartment_meta.get("prototypeRecords") or 0),
             "integrations": integration_status(),
         },
         "results": scored[query.offset:query.offset + query.limit],
@@ -1160,7 +1028,7 @@ def commute_route(raw: dict[str, list[str]]) -> dict:
     destination_address = single_value(raw, "destinationAddress")
     if destination_query:
         validate_destination_scope(destination_query, destination_address)
-    destination_key = single_value(raw, "destination", "gangnam")
+    destination_key = single_value(raw, "destination", DEFAULT_DESTINATION)
     destination = resolve_route_location(raw, "destination", destination_address or destination_query or destination_key)
     if destination_query:
         destination["label"] = destination_query
@@ -1175,11 +1043,9 @@ def commute_route(raw: dict[str, list[str]]) -> dict:
 def integration_status() -> dict:
     return {
         **credential_status(),
-        **apartment_credential_status(),
         **price_credential_status(),
         **kakao_soc_status(),
         **kakao_safety_status(),
-        **seoul_air_status(),
         **public_cctv_status(),
     }
 
@@ -1193,8 +1059,6 @@ def apartment_health() -> dict:
         "complete": bool(meta.get("complete")),
         "totalRecords": int(meta.get("totalRecords") or len(dataset.get("apartments", []))),
         "availableRecords": int(meta.get("recordsWithCoordinates") or len(dataset.get("apartments", []))),
-        "prototypeExpanded": bool(meta.get("prototypeExpanded")),
-        "prototypeRecords": int(meta.get("prototypeRecords") or 0),
         "source": meta.get("source", {}),
     }
 
@@ -1432,9 +1296,6 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/kakao-safety":
                 self.send_json(HTTPStatus.OK, kakao_safety_response(parse_qs(parsed.query)))
-                return
-            if path == "/api/seoul-air":
-                self.send_json(HTTPStatus.OK, seoul_air_response(parse_qs(parsed.query)))
                 return
             if path == "/api/public-cctv":
                 self.send_json(HTTPStatus.OK, public_cctv_response(parse_qs(parsed.query)))

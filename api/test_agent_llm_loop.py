@@ -68,7 +68,7 @@ os.environ["ANTHROPIC_API_KEY"] = "test-key-not-real"
 # 1. 도구를 한 번 호출한 뒤 답하는 정상 흐름
 calls = install_fake_anthropic([
     _Response([
-        _Block(type="tool_use", id="tu_1", name="lookup_apartment", input={"query": "논현동부센트레빌"}),
+        _Block(type="tool_use", id="tu_1", name="lookup_apartment", input={"query": "수정타운"}),
     ]),
     _Response([_Block(type="text", text="전세가율 기준으로 여력이 있습니다.")]),
 ])
@@ -87,7 +87,7 @@ assert second[-1]["role"] == "user"
 assert second[-1]["content"][0]["type"] == "tool_result"
 assert second[-1]["content"][0]["tool_use_id"] == "tu_1"
 payload = json.loads(second[-1]["content"][0]["content"])
-assert payload["name"] == "논현동부센트레빌", payload
+assert payload["name"] == "수정타운", payload
 
 # 시스템 프롬프트에 화면 맥락이 붙는다
 assert "테스트 맥락" in calls[0]["system"]
@@ -110,8 +110,8 @@ assert result["sources"] == []
 # 2. 여러 도구를 한 턴에 호출해도 결과가 모두 회신된다
 calls = install_fake_anthropic([
     _Response([
-        _Block(type="tool_use", id="a", name="apartment_snapshot", input={"apartment_id": "A13593908"}),
-        _Block(type="tool_use", id="b", name="jeonse_safeguard", input={"apartment_id": "A13593908"}),
+        _Block(type="tool_use", id="a", name="apartment_snapshot", input={"apartment_id": "30170100011669"}),
+        _Block(type="tool_use", id="b", name="jeonse_safeguard", input={"apartment_id": "30170100011669"}),
     ]),
     _Response([_Block(type="text", text="확인했습니다.")]),
 ])
@@ -140,7 +140,7 @@ assert result["ok"] is False and "거부" in result["error"], result
 # 5. 도구만 계속 부르면 상한에서 멈춘다 (무한 루프 방지)
 agent_llm = reload_agent_llm()
 loop = [
-    _Response([_Block(type="tool_use", id=f"t{i}", name="lookup_apartment", input={"query": "논현동부센트레빌"})])
+    _Response([_Block(type="tool_use", id=f"t{i}", name="lookup_apartment", input={"query": "수정타운"})])
     for i in range(agent_llm.MAX_TURNS)
 ]
 install_fake_anthropic(loop)

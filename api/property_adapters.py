@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from apartment_adapters import apartment_credential_status, load_apartment_dataset
+from apartment_adapters import load_apartment_dataset
 from listing_feed import listings_for
 from property_model import build_property_detail, build_property_preview, property_agent_answer
 from real_estate_price_adapters import price_credential_status
@@ -72,7 +72,7 @@ def property_detail_response(raw: dict[str, list[str]]) -> dict:
             "availableRecords": int(meta.get("recordsWithCoordinates") or len(apartments)),
             "note": "아파트 상세 정보는 실데이터·추정·연계 예정 필드를 dataStatus로 구분",
         },
-        "integrations": {**apartment_credential_status(), **price_credential_status()},
+        "integrations": price_credential_status(),
     }
 
 

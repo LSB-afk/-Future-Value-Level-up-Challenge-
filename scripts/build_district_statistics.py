@@ -1,8 +1,8 @@
-"""Rebuild the Seoul district snapshot from two official, pinned 2025 CSVs.
+"""Rebuild the Daejeon district snapshot from two official, pinned 2025 CSVs.
 
 Run python3 scripts/build_district_statistics.py [--check]. No API key needed.
 For a new year, review the administrative boundaries and police categories first.
-Do not substitute Seoul OA-759 (police station address) for incident geography.
+Do not substitute police station addresses for incident geography.
 """
 import argparse
 import csv
@@ -32,22 +32,22 @@ def aggregate(crimes, residents):
     population = Counter()
     codes = set()
     for row in residents:
-        if row["시도명"] != "서울특별시":
+        if row["시도명"] != "대전광역시":
             continue
         code = row["행정기관코드"]
         if row["기준연월"] != "2025-12-31" or code in codes or not row["읍면동명"]:
             raise ValueError(f"Unexpected or duplicate resident record for {code}")
         codes.add(code)
         population[row["시군구명"]] += int(row["전체 당월인구수"])
-    districts = [key[3:] for key in crimes[0] if key.startswith("서울 ")]
-    if len(codes) != 427 or len(districts) != 25 or set(districts) != set(population):
-        raise ValueError("The 2025 Seoul district boundaries do not match.")
+    districts = [key[3:] for key in crimes[0] if key.startswith("대전 ")]
+    if len(codes) != 82 or len(districts) != 5 or set(districts) != set(population):
+        raise ValueError("The 2025 Daejeon district boundaries do not match.")
     categories = {"강력범죄": 8, "절도범죄": 1, "폭력범죄": 8}
     subset = [row for row in crimes if row["범죄대분류"] in categories]
     if Counter(row["범죄대분류"] for row in subset) != categories:
         raise ValueError("Crime categories changed.")
     for district in districts:
-        count = sum(int(row[f"서울 {district}"]) for row in subset)
+        count = sum(int(row[f"대전 {district}"]) for row in subset)
         if count < 0 or population[district] <= 0:
             raise ValueError(f"Invalid statistics for {district}")
         yield f'    "{district}": [{count}, {population[district]}],'

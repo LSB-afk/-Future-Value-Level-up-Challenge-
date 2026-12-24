@@ -89,17 +89,9 @@ def _haversine_meters(a_lat: float, a_lng: float, b_lat: float, b_lng: float) ->
     return radius * 2 * math.atan2(math.sqrt(h), math.sqrt(1 - h))
 
 
-def _clean_district(value: str) -> str:
-    district = str(value or "").strip()
-    district = district.replace("서울특별시", "").replace("서울시", "").replace("서울", "").strip()
-    return district
-
-
 def _district_query(value: str) -> str:
-    district = _clean_district(value)
-    if not district:
-        return ""
-    return f"서울특별시 {district}"
+    district = value.replace("대전광역시", "").replace("대전시", "").replace("대전", "").strip()
+    return f"대전광역시 {district}" if district else ""
 
 
 def _request_page(api_key: str, condition_name: str, condition_value: str, page: int) -> dict[str, Any]:
@@ -171,7 +163,7 @@ def _normalize_cctv(row: dict[str, Any], origin_lat: float, origin_lng: float) -
 
 
 def _district_rows(api_key: str, district: str) -> list[dict[str, Any]]:
-    district = _clean_district(district)
+    district = _district_query(district)
     cache_key = district
     cached = _CACHE.get(cache_key)
     now = time.time()
@@ -179,10 +171,10 @@ def _district_rows(api_key: str, district: str) -> list[dict[str, Any]]:
         return list(cached[1])
 
     query_specs = [
-        ("cond[MNG_INST_NM::LIKE]", f"{district}청"),
-        ("cond[MNG_INST_NM::LIKE]", f"서울특별시 {district}청"),
-        ("cond[LCTN_ROAD_NM_ADDR::LIKE]", _district_query(district)),
-        ("cond[LCTN_LOTNO_ADDR::LIKE]", _district_query(district)),
+        # '중구청'처럼 구 이름만으로 찾으면 다른 광역시 자료까지 섞인다.
+        ("cond[MNG_INST_NM::LIKE]", district),
+        ("cond[LCTN_ROAD_NM_ADDR::LIKE]", district),
+        ("cond[LCTN_LOTNO_ADDR::LIKE]", district),
     ]
     rows_by_key: dict[str, dict[str, Any]] = {}
     for condition_name, condition_value in query_specs:

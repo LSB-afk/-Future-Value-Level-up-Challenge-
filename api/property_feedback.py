@@ -124,9 +124,9 @@ def add_feedback(key: str, category: str, text: str, role: str) -> dict:
 
 if __name__ == "__main__":
     STORE_PATH = Path(tempfile.mkdtemp()) / "feedback.json"
-    saved = add_feedback("apt:A13593908", "condition", "욕실 천장에 누수 자국이 있어요", "visitor")
-    assert list_feedback("apt:A13593908")[0]["id"] == saved["id"]
-    assert add_feedback("listing:A13593908-L1", "info", "층수가 달라요", "")["role"] == "visitor"
+    saved = add_feedback("apt:30170100011669", "condition", "욕실 천장에 누수 자국이 있어요", "visitor")
+    assert list_feedback("apt:30170100011669")[0]["id"] == saved["id"]
+    assert add_feedback("listing:30170100011669-L1", "info", "층수가 달라요", "")["role"] == "visitor"
     bad_inputs = (
         ("", "info", "내용입니다", "tenant"),
         ("demo-x", "info", "내용입니다", "tenant"),  # 접두어 없음

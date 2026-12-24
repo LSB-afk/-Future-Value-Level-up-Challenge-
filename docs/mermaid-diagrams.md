@@ -14,7 +14,7 @@ flowchart TB
     API --> Property["부동산 상세/위험 모델"]
     API --> Agent["AI Agent 응답 모델"]
     API --> LocalData["로컬 정규화 데이터"]
-    API -. "키 있을 때 live" .-> External["Kakao / ODsay / TMAP / MOLIT / Seoul / VWorld"]
+    API -. "키 있을 때 live" .-> External["Kakao / ODsay / TMAP / MOLIT / VWorld"]
     LocalData --> Areas["생활권 전월세/SOC/안전 데이터"]
     LocalData --> Apt["아파트 단지 스냅샷"]
     Web --> Map["Leaflet + OSM 지도"]
@@ -70,10 +70,10 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    SeoulRent["서울 전월세 데이터"] --> Clean["정제·비식별"]
+    Rent["대전 전월세 신고 자료"] --> Clean["정제·비식별"]
     SOC["병원·학교·공원 좌표"] --> Aggregate["반경 집계"]
-    Safety["치안·CCTV·대기·공원"] --> Aggregate
-    AptInfo["서울 OpenAptInfo"] --> AptLayer["단지 지도 레이어"]
+    Safety["치안시설·공원"] --> Aggregate
+    AptInfo["한국부동산원 단지 정보"] --> AptLayer["단지 지도 레이어"]
     Clean --> Areas["areas.actual.json"]
     Aggregate --> Areas
     Areas --> Score["생활권/단지 점수화"]
@@ -159,8 +159,8 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph Current["현재 구현/폴백 포함"]
-        Rent["서울 전월세 2025"]
-        Apt["서울 OpenAptInfo"]
+        Rent["대전 전월세 2025"]
+        Apt["한국부동산원 단지 정보"]
         Route["Kakao / ODsay / TMAP"]
         MOLIT["국토부 매매·전월세 실거래"]
     end

@@ -8,7 +8,7 @@ MoveValue는 현재 Python 표준 라이브러리 기반 API 서버와 HTML/CSS/
 
 1. 사용자가 월 주거 예산, 회사/목적지 주소, 가구 유형, 점수 가중치를 입력한다.
 2. 프론트엔드는 `/api/apartment-recommendations`에 조건을 전달한다.
-3. 서버는 아파트 단지별로 가까운 생활권, 통근시간, 주거비, 생활 SOC, 안전 점수를 계산한다.
+3. 서버는 아파트 단지별로 가까운 생활권, 통근시간, 주거비, 생활 SOC, 공원 접근성 점수를 계산한다.
 4. 결과는 추천 카드와 지도 마커에 동시에 반영된다.
 
 ## 지도 기반 추천 흐름
@@ -42,8 +42,8 @@ MoveValue는 현재 Python 표준 라이브러리 기반 API 서버와 HTML/CSS/
 
 | 단계 | 처리 | 산출 |
 | --- | --- | --- |
-| 수집 | 서울시 전월세, 서울 OpenAptInfo, SOC/안전 좌표, 경로/가격 API | 원천 파일 또는 live 응답 |
-| 정제 | 면적, 금액, 법정동, 좌표, 대표역 기준 통일 | 정규화 row |
+| 수집 | 대전 전월세 신고 자료, 한국부동산원 단지 정보, SOC/치안시설 좌표, 경로/가격 API | 원천 파일 또는 live 응답 |
+| 정제 | 면적, 금액, 법정동, 좌표 기준 통일 | 정규화 row |
 | 집계 | 생활권 반경, 법정동, 단지 단위 집계 | `areas.actual.json`, apartment feature |
 | 점수화 | 통근, 주거비, SOC, 안전, 위험 신호 가중합 | 추천 점수, 위험 등급 |
 | 설명화 | 수치 기반 추천 이유와 Agent 근거 그룹 생성 | 사용자 설명 문장 |
@@ -55,7 +55,6 @@ MoveValue는 현재 Python 표준 라이브러리 기반 API 서버와 HTML/CSS/
 | Kakao Local | 상세 주소를 좌표로 변환 | `KAKAO_REST_API_KEY` |
 | ODsay | 대중교통 경로 계산 | `ODSAY_API_KEY` |
 | TMAP Transit | 대중교통 경로 계산 | `TMAP_APP_KEY` |
-| 서울 OpenAptInfo | 서울 공동주택 단지 전체 조회 | `SEOUL_OPEN_API_KEY` |
 | 국토교통부 실거래가 | 아파트 매매/전월세 live 보정 | `MOLIT_SERVICE_KEY` 등 |
 | 공동주택 공시가격 | 공시가격 정밀화 | `PUBLIC_PRICE_API_KEY` 등 |
 | VWorld | 주소/좌표/용도지역 확장 | `VWORLD_API_KEY` |

@@ -1,4 +1,4 @@
-# 핏홈 · 서울 아파트 매칭과 전세 위험 점검
+# 핏홈 · 대전 아파트 매칭과 전세 위험 점검
 
 `fithome` 브랜치를 내려받아 저장소 폴더에서 아래 명령을 실행합니다.
 
@@ -10,10 +10,10 @@ python3 api/movevalue_api.py --port 5175
 
 ## 웹 서비스 구성
 
-예산과 통근 목적지를 입력하거나 지도에서 서울 아파트를 바로 찾습니다. 이미 계약할 집을 정했다면 **주소로 전세 점검하기**에서 아파트·빌라·다가구·오피스텔 중 주택 유형을 선택하세요.
+예산과 통근 목적지를 입력하거나 지도에서 대전 아파트를 바로 찾습니다. 이미 계약할 집을 정했다면 **주소로 전세 점검하기**에서 아파트·빌라·다가구·오피스텔 중 주택 유형을 선택하세요.
 
 - **추천 근거**에서 통근 수단과 주거비, 병원·학교와 공원 접근성이 순위에 미친 영향을 확인합니다. 가중치는 조정할 수 있습니다. 자료가 있는 비중이 높은 단지부터 정렬하고, 같은 비중이면 종합점수순으로 보여 줍니다. 나머지 후보도 10개씩 볼 수 있습니다.
-- **생활·안전**에서 주변 시설과 서울 자치구별 인구 10만 명당 범죄 발생 건수를 확인합니다. CCTV·경찰서 수와 범죄 통계는 주거 추천 점수에서 제외합니다.
+- **생활·안전**에서 주변 시설과 대전 5개 구별 인구 10만 명당 범죄 발생 건수를 확인합니다. CCTV·경찰서 수와 범죄 통계는 주거 추천 점수에서 제외합니다.
 - **매물·중개사**에서 전세 매물을 선택하면 해당 보증금으로 점검합니다. [제휴 매물 및 사진 설정](docs/listing-feed.md)이 없으면 시연용 매물로 표시됩니다. 공급 파일을 설정하면 매물 탭을 보고 있는 동안 60초마다 변경 사항을 확인합니다.
 - **전세 점검**에서 계약 전 확인할 서류와 판정 근거를 봅니다. 리포트의 **상세 점검**과 **서류·인증**이 기본 탭이고, 정보 입력·계약 일정·보증 및 지원 제도는 **더보기**에 있습니다.
 - **전세 점검 기록**에서 이 탭에서 열어 본 매물의 등급을 비교합니다. 직접 체크한 진행률은 근거에 따른 등급과 별도로 보관됩니다.
@@ -24,16 +24,17 @@ python3 api/movevalue_api.py --port 5175
 
 - `api/`: 추천 계산과 정적 웹앱 제공을 담당하는 Python API 서버
 - `api/route_adapters.py`: Kakao 주소 검색, ODsay/TMAP 대중교통 경로, 거리 기반 폴백 어댑터
-- `api/apartment_adapters.py`: 서울시 공동주택 아파트 정보 API/스냅샷 기반 지도 레이어 어댑터
+- `api/apartment_adapters.py`: 대전 아파트 단지 스냅샷 기반 지도 레이어 어댑터
 - `api/real_estate_price_adapters.py`: 국토교통부 매매·전월세 실거래가 live 보정 어댑터. 키 없으면 추정값 유지
 - `api/property_model.py`, `api/property_adapters.py`: 부동산 상세 대시보드, 전세 위험 신호, AI Agent 응답 모델
 - `app/`: API를 호출하는 브라우저 실행 프로토타입 (Leaflet 지도 포함)
-- `data/areas.actual.json`: 서울시 2025 전월세 스냅샷 기반 생활권 데이터
-- `data/apartments.seoul.snapshot.json`: 서울시 공동주택 아파트 정보 sample 키 기반 단지 레이어 미리보기 스냅샷
+- `data/areas.actual.json`: 대전 2025년 전월세 신고 자료 기반 생활권 50곳의 주거비·생활시설 데이터
+- `data/apartments.daejeon.snapshot.json`: 대전 아파트 단지 1,047곳의 주소·좌표·세대수·사용승인일
 - `scripts/build_real_dataset.py`: 실제 공공데이터 다운로드·정규화 파이프라인
-- `scripts/build_apartment_snapshot.py`: 서울 열린데이터광장 `OpenAptInfo` 단지 데이터 스냅샷 생성기
-- `scripts/verify_live_integrations.py`: Kakao/ODsay/TMAP/서울 OpenAptInfo/국토부 실거래가 키 기반 live 여부 검증 스크립트
-- `scripts/movevalue_adapters.py`: 대중교통 경로 API 폴백 어댑터, 생활 SOC 좌표 집계 어댑터, 안전·환경 스냅샷 점수 어댑터
+- `scripts/build_apartment_snapshot.py`: 한국부동산원 단지 식별정보에 공개 좌표를 붙이는 단지 스냅샷 생성기
+- `scripts/public_files.py`: 키 없이 받는 공개 파일의 다운로드·캐시·읽기
+- `scripts/verify_live_integrations.py`: Kakao/ODsay/TMAP/국토부 실거래가 키 기반 live 여부 검증 스크립트
+- `scripts/movevalue_adapters.py`: 대중교통 경로 API와 직선거리 추정, 생활시설·치안시설 좌표 집계
 - `docs/competition-brief.md`: 공모전 공고·양식 확인 요약
 - `docs/data-sources.md`: 실제 연계 가능한 공공데이터 근거
 - `docs/api-development.md`: API 구조, 실행 방법, 지도 제공자 교체 가이드
@@ -133,17 +134,18 @@ python3 api/movevalue_api.py --host 127.0.0.1 --port 5175
 
 ## 지도
 
-Leaflet과 OpenStreetMap으로 서울 아파트의 위치를 표시합니다. `SEOUL_OPEN_API_KEY`가 없으면 저장소의 단지 자료를 사용합니다. 지도 핀의 색과 글자는 현재 탭에서 최근 24시간 안에 확인한 매물의 등급을 나타냅니다. 한 단지에서 여러 매물을 점검했다면 가장 높은 위험 등급을 표시합니다. 직접 입력한 별도 주소의 결과는 단지에 연결하지 않습니다. 지도 기록을 지워도 저장한 체크리스트는 남습니다.
+Leaflet과 OpenStreetMap으로 대전 아파트의 위치를 표시합니다. 단지 자료는 저장소의 스냅샷을 쓰며 API 키가 필요 없습니다. 1,047개 단지 중 288개는 같은 도로의 건물번호로 추정한 대략 위치이고, 단지 상세에 그 사실을 표시합니다. 지도 핀의 색과 글자는 현재 탭에서 최근 24시간 안에 확인한 매물의 등급을 나타냅니다. 한 단지에서 여러 매물을 점검했다면 가장 높은 위험 등급을 표시합니다. 직접 입력한 별도 주소의 결과는 단지에 연결하지 않습니다. 지도 기록을 지워도 저장한 체크리스트는 남습니다.
 
 ## 실제 데이터 갱신
 
-서울시 열린데이터광장 전월세 파일을 내려받아 생활권별 월세·보증금·전세 중앙값을 다시 계산합니다. 원천 ZIP은 `data/raw/`에 저장되며 Git에는 포함하지 않습니다.
+공개 파일을 내려받아 대전 아파트 단지와 생활권별 월세·보증금·전세 중앙값을 다시 계산합니다. API 키는 필요 없습니다. 원천 파일 약 400MB는 `data/raw/daejeon/`에 저장되며 Git에는 포함하지 않습니다. 생활권 중심을 단지 위치로 계산하므로 아래 순서대로 실행합니다.
 
 ```bash
+python3 scripts/build_apartment_snapshot.py
 python3 scripts/build_real_dataset.py
 ```
 
-통근시간은 `ODSAY_API_KEY` 또는 `MOVEVALUE_ODSAY_API_KEY`가 있으면 대중교통 경로 API를 호출하고, 키가 없거나 실패하면 기존 검증 테이블로 폴백합니다. 생활 SOC는 병의원·학교·공원 좌표 스냅샷을 생활권 대표역 기준 반경 1.6km로 집계하고, 안전·환경은 치안시설·CCTV 집계점·도시대기 측정망·공원 접근성을 결합합니다. 각 생활권에는 개인정보성 상세주소를 제외한 전월세 실거래 예시 4건도 포함됩니다.
+통근시간은 `ODSAY_API_KEY` 또는 `MOVEVALUE_ODSAY_API_KEY`가 있으면 대중교통 경로 API를 호출하고, 키가 없거나 실패하면 직선거리로 추정합니다. 생활시설은 병원급 의료기관·초중고·공원 좌표를 생활권 중심 반경 1.6km로, 치안시설은 지구대·파출소 좌표를 반경 1.8km로 집계합니다. 대전 CCTV와 대기질 자료는 연결하지 않아 비워 둡니다. 각 생활권에는 지번·건물명을 뺀 전월세 실거래 예시도 최대 4건 포함됩니다.
 
 실제 주소 검색과 통근 루트 검증은 서버 환경변수로 API 키를 주입합니다. 기본 생활권·목적지 대표 주소는 API 키 없이 로컬 좌표로 변환되며, 사용자가 입력한 상세 주소는 Kakao 키가 있을 때 검색합니다. 키를 코드에 직접 쓰지 않습니다.
 
@@ -152,7 +154,6 @@ export KAKAO_REST_API_KEY="카카오 REST API 키"
 export ODSAY_API_KEY="ODsay API 키"
 export TMAP_APP_KEY="TMAP 대중교통 appKey"
 export TMAP_GENERAL_APP_KEY="TMAP 일반 appKey"
-export SEOUL_OPEN_API_KEY="서울 열린데이터광장 인증키"
 export MOLIT_SERVICE_KEY="공공데이터포털 일반 인증키"
 python3 api/movevalue_api.py --port 5175
 ```
@@ -162,7 +163,7 @@ python3 api/movevalue_api.py --port 5175
 키 주입 후 live 연동 상태만 먼저 확인하려면 아래 스크립트를 사용합니다. 출력에는 키 값이 나오지 않고, `mode=live_api` 또는 폴백 상태만 표시됩니다.
 
 ```bash
-KAKAO_REST_API_KEY=... ODSAY_API_KEY=... TMAP_APP_KEY=... TMAP_GENERAL_APP_KEY=... SEOUL_OPEN_API_KEY=... MOLIT_SERVICE_KEY=... \
+KAKAO_REST_API_KEY=... ODSAY_API_KEY=... TMAP_APP_KEY=... TMAP_GENERAL_APP_KEY=... MOLIT_SERVICE_KEY=... \
   python3 scripts/verify_live_integrations.py
 ```
 
@@ -177,15 +178,17 @@ KAKAO_REST_API_KEY=... ODSAY_API_KEY=... TMAP_APP_KEY=... TMAP_GENERAL_APP_KEY=.
 - `GET /api/recommendations`: 예산, 목적지, 가구 유형, 가중치 기반 추천 랭킹 조회
 - `GET /api/geocode`: 주소·후보지명·좌표 입력을 좌표 객체로 변환
 - `GET /api/commute-route`: 집 주소와 회사 주소를 받아 ODsay/TMAP 경로 또는 폴백 통근 루트 반환
-- `GET /api/apartments`: 서울시 공동주택 아파트 정보 기반 단지·클러스터 지도 레이어 반환
+- `GET /api/apartments`: 대전 아파트 단지·클러스터 지도 레이어 반환
 - `GET /api/property-detail`: 선택 단지의 기본 정보, 가격, 거래 추이, 전세 위험 신호, 생활권 정보, AI 요약 반환
 - `GET /api/property-agent`: 선택 단지에 대한 전세 안전성·추천 이유·대안 탐색 질문에 데이터 근거 기반 답변 반환
 
 ## 데이터 기반과 한계
 
-저장소의 서울 아파트 자료에서 좌표를 확인할 수 있는 2,836개 단지를 추천에 사용합니다. 네 가지 비교 기준이 모두 있는 곳은 203개 단지입니다. 단지의 구·동이 포함된 서울시 2025년 전월세 거래 중앙값과 9개 생활권의 시설 표본을 씁니다. 생활권 중심 반경 1.6km 밖의 단지에 해당 표본의 시설 수와 거리를 적용하지 않습니다.
+저장소의 대전 아파트 단지 1,068곳 중 좌표를 확인한 1,047곳을 추천에 사용합니다. 네 가지 비교 기준이 모두 있는 곳은 1,039개 단지입니다. 단지의 구·동이 포함된 2025년 대전 전월세 신고 자료 63,313건의 생활권별 중앙값과 50개 생활권의 시설 집계를 씁니다. 중앙값에는 아파트·연립다세대·단독다가구·오피스텔과 공공임대 거래가 함께 들어가므로 아파트만의 시세와 다를 수 있습니다. 보증금이 월세 240개월치를 넘는 준전세는 월세 중앙값에서 뺐습니다. 시설 수와 거리는 생활권 중심 기준이며, 중심에서 1.6km를 벗어난 단지에는 적용하지 않습니다. 난방·주차·관리방식은 원천 자료에 없어 비워 둡니다.
 
 추천 시간은 이동 수단별 직선거리 환산값이며, 상세 통근 경로는 연결한 교통 서비스의 자료에 따라 달라집니다. 추천 가중치와 시간 환산식은 시범 기준입니다. 지역별 범죄 발생 건수는 2025년 경찰청 강력·절도·폭력 범죄와 같은 해 말 행정안전부 주민등록인구를 함께 사용합니다. `python3 scripts/build_district_statistics.py --check`로 공식 파일과 대조할 수 있습니다.
+
+자료 출처와 이용 조건은 `docs/data-sources.md`에 정리했습니다. 지도·역·학교·공원과 일부 단지 좌표는 © OpenStreetMap contributors(ODbL) 자료입니다.
 
 ## 제출 전 확인 필요
 

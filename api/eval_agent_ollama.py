@@ -29,8 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_ollama
 from agent_llm import SYSTEM_PROMPT, _run_tool
 
-APARTMENT_ID = "A13593908"
-CONTEXT = f"사용자가 현재 보고 있는 단지: 논현동부센트레빌 (id: {APARTMENT_ID})"
+APARTMENT_ID = "30170100011669"
+CONTEXT = f"사용자가 현재 보고 있는 단지: 수정타운 (id: {APARTMENT_ID})"
 
 # 1~9는 목록 번호("1. 등기부 확인")와 구분이 안 된다. 전세 관련 수치는 모두 두 자리 이상이라
 # 여기서 잘라내면 오탐이 거의 사라진다.
@@ -77,17 +77,17 @@ def grounded_numbers(trace: list[dict]) -> set[str]:
 CASES = [
     {
         "name": "깡통 판정",
-        "question": "논현동부센트레빌 깡통주택이야?",
+        "question": "수정타운 깡통주택이야?",
         "tools": ["jeonse_safeguard"],
-        "must": ["62.7"],
+        "must": ["61.2"],
         "must_not": INVERSION_PHRASES,
     },
     {
         "name": "전세 시세·위험점수",
         "question": "이 단지 전세 시세랑 위험 점수 알려줘",
         "tools": ["apartment_snapshot"],
-        # 리터럴로 찾으면 안 된다. 도구는 27248을 주지만 모델은 "2억 7,248만원"으로 푼다.
-        "must_numbers": ["27248", "50"],
+        # 리터럴로 찾으면 안 된다. 도구는 24688을 주지만 모델은 "2억 4,688만원"으로 푼다.
+        "must_numbers": ["24688", "33"],
     },
     {
         "name": "대항력·특약 (도구 호출 유도)",

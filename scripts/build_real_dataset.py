@@ -1,179 +1,79 @@
 #!/usr/bin/env python3
-"""Build a compact MoveValue dataset from real public-data snapshots."""
+"""Build the Daejeon living-area dataset from real public-data snapshots. No API key needed.
+
+Run scripts/build_apartment_snapshot.py first: each area is centred on its complexes.
+"""
 
 from __future__ import annotations
 
-import csv
 import json
 import statistics
-import urllib.parse
-import urllib.request
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from movevalue_adapters import adapter_source_meta, build_commute_minutes, build_safety_env_metrics, build_soc_metrics
+from build_apartment_snapshot import OUTPUT_PATH as APARTMENTS_PATH, Locator, meters, store_rows
+from movevalue_adapters import (adapter_source_meta, build_commute_minutes, build_safety_env_metrics, build_soc_metrics,
+                                load_facilities)
+from public_files import CITY, RENT_KINDS, RENT_YEAR, osm, position, rent_rows
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW_DIR = ROOT / "data" / "raw"
 OUT = ROOT / "data" / "areas.actual.json"
-SEOUL_RENT_ZIP = RAW_DIR / "seoul_rent_2025.zip"
-SEOUL_RENT_URL = "https://datafile.seoul.go.kr/bigfile/iot/inf/nio_download.do?&useCache=false"
-MAX_RENT_EXAMPLES_PER_BUCKET = 160
+RENT_URL = "https://rt.molit.go.kr/pt/xls/xls.do?mobileAt="
 
-
+# (id, 이름, 구, 법정동). 아파트가 있는 모든 법정동이 정확히 한 생활권에 속한다.
 AREA_DEFINITIONS = [
-    {
-        "id": "konkuk",
-        "name": "건대입구",
-        "district": "서울 광진구",
-        "rentDistrict": "광진구",
-        "rentDongs": ["화양동", "자양동"],
-        "lat": 37.5405,
-        "lng": 127.0692,
-        "station": "건대입구역",
-        "lineCount": 2,
-        "commuteMinutes": {"gangnam": 24, "yeouido": 44, "seoulStation": 28, "digital": 54, "pangyo": 50},
-        "recommendedFor": ["single", "commuter"],
-        "insight": "환승 접근성과 생활편의가 균형적이며 청년층 체감 편익이 높다.",
-    },
-    {
-        "id": "sillim",
-        "name": "신림",
-        "district": "서울 관악구",
-        "rentDistrict": "관악구",
-        "rentDongs": ["신림동"],
-        "lat": 37.4842,
-        "lng": 126.9297,
-        "station": "신림역",
-        "lineCount": 2,
-        "commuteMinutes": {"gangnam": 29, "yeouido": 24, "seoulStation": 33, "digital": 17, "pangyo": 56},
-        "recommendedFor": ["single", "commuter"],
-        "insight": "예산 효율이 높고 주요 업무지구 통근 수요에 적합하다.",
-    },
-    {
-        "id": "cheongnyangni",
-        "name": "청량리",
-        "district": "서울 동대문구",
-        "rentDistrict": "동대문구",
-        "rentDongs": ["청량리동", "전농동", "용두동"],
-        "lat": 37.5802,
-        "lng": 127.045,
-        "station": "청량리역",
-        "lineCount": 4,
-        "commuteMinutes": {"gangnam": 35, "yeouido": 46, "seoulStation": 21, "digital": 58, "pangyo": 61},
-        "recommendedFor": ["single", "senior"],
-        "insight": "광역철도 환승과 동북권 접근성이 좋아 장거리 이동 수요에 유리하다.",
-    },
-    {
-        "id": "wangsimni",
-        "name": "왕십리",
-        "district": "서울 성동구",
-        "rentDistrict": "성동구",
-        "rentDongs": ["행당동", "도선동", "하왕십리동", "상왕십리동"],
-        "lat": 37.5615,
-        "lng": 127.0378,
-        "station": "왕십리역",
-        "lineCount": 4,
-        "commuteMinutes": {"gangnam": 27, "yeouido": 36, "seoulStation": 19, "digital": 48, "pangyo": 52},
-        "recommendedFor": ["commuter", "newlywed"],
-        "insight": "환승 접근성이 높고 도심·업무지구 양방향 통근 균형이 좋다.",
-    },
-    {
-        "id": "guro",
-        "name": "구로디지털단지",
-        "district": "서울 구로구",
-        "rentDistrict": "구로구",
-        "rentDongs": ["구로동"],
-        "lat": 37.4853,
-        "lng": 126.9015,
-        "station": "구로디지털단지역",
-        "lineCount": 1,
-        "commuteMinutes": {"gangnam": 37, "yeouido": 20, "seoulStation": 35, "digital": 6, "pangyo": 63},
-        "recommendedFor": ["single", "commuter"],
-        "insight": "IT 직장인 통근 효율이 높고 월세 부담 대비 업무 접근성이 좋다.",
-    },
-    {
-        "id": "gongdeok",
-        "name": "공덕",
-        "district": "서울 마포구",
-        "rentDistrict": "마포구",
-        "rentDongs": ["공덕동", "도화동", "염리동"],
-        "lat": 37.5445,
-        "lng": 126.9511,
-        "station": "공덕역",
-        "lineCount": 4,
-        "commuteMinutes": {"gangnam": 38, "yeouido": 15, "seoulStation": 11, "digital": 32, "pangyo": 66},
-        "recommendedFor": ["commuter", "public"],
-        "insight": "여의도·서울역 접근이 뛰어나지만 월 주거비 부담이 높은 편이다.",
-    },
-    {
-        "id": "magok",
-        "name": "마곡나루",
-        "district": "서울 강서구",
-        "rentDistrict": "강서구",
-        "rentDongs": ["마곡동"],
-        "lat": 37.5673,
-        "lng": 126.8272,
-        "station": "마곡나루역",
-        "lineCount": 2,
-        "commuteMinutes": {"gangnam": 55, "yeouido": 31, "seoulStation": 39, "digital": 34, "pangyo": 80},
-        "recommendedFor": ["newlywed", "public"],
-        "insight": "업무지구·공항 접근성이 강하고 신혼·가족형 생활 인프라가 안정적이다.",
-    },
-    {
-        "id": "sangam",
-        "name": "상암DMC",
-        "district": "서울 마포구",
-        "rentDistrict": "마포구",
-        "rentDongs": ["상암동"],
-        "lat": 37.577,
-        "lng": 126.8897,
-        "station": "디지털미디어시티역",
-        "lineCount": 3,
-        "commuteMinutes": {"gangnam": 53, "yeouido": 29, "seoulStation": 26, "digital": 45, "pangyo": 76},
-        "recommendedFor": ["commuter", "public"],
-        "insight": "미디어·콘텐츠 업무지구와 공항철도 접근성이 강점이다.",
-    },
-    {
-        "id": "gimpoairport",
-        "name": "김포공항",
-        "district": "서울 강서구",
-        "rentDistrict": "강서구",
-        "rentDongs": ["공항동", "방화동"],
-        "lat": 37.5625,
-        "lng": 126.8019,
-        "station": "김포공항역",
-        "lineCount": 5,
-        "commuteMinutes": {"gangnam": 62, "yeouido": 33, "seoulStation": 36, "digital": 38, "pangyo": 88},
-        "recommendedFor": ["public", "commuter"],
-        "insight": "광역·공항 접근성이 높아 출장·다거점 이동 수요에 강하다.",
-    },
+    ("dunsan", "둔산", "서구", "둔산동"),
+    ("tanbang", "탄방·용문", "서구", "탄방동 용문동"),
+    ("wolpyeong", "월평", "서구", "월평동"),
+    ("mannyeon", "만년", "서구", "만년동"),
+    ("galma", "갈마", "서구", "갈마동"),
+    ("goejeong", "괴정·내동", "서구", "괴정동 가장동 내동"),
+    ("doma", "도마·변동", "서구", "도마동 변동"),
+    ("boksu", "복수·정림", "서구", "복수동 정림동"),
+    ("gwanjeo", "관저·가수원", "서구", "관저동 가수원동"),
+    ("doan", "도안", "서구", "도안동"),
+    ("yuseong", "봉명·유성온천", "유성구", "봉명동"),
+    ("guam", "구암·장대", "유성구", "구암동 장대동"),
+    ("gungdong", "궁동·어은", "유성구", "궁동 어은동"),
+    ("jukdong", "죽동", "유성구", "죽동"),
+    ("noeun", "노은·지족", "유성구", "노은동 지족동"),
+    ("banseok", "반석·하기", "유성구", "반석동 하기동"),
+    ("sinseong", "신성", "유성구", "신성동"),
+    ("doryong", "도룡", "유성구", "도룡동 가정동"),
+    ("jeonmin", "전민·문지", "유성구", "전민동 문지동"),
+    ("gwanpyeong", "관평", "유성구", "관평동"),
+    ("yongsan", "용산", "유성구", "용산동"),
+    ("songgang", "송강·봉산", "유성구", "송강동 봉산동"),
+    ("dungok", "둔곡", "유성구", "둔곡동"),
+    ("sangdae", "상대·원신흥", "유성구", "상대동 원신흥동"),
+    ("hakha", "학하·덕명", "유성구", "학하동 덕명동 계산동"),
+    ("jinjam", "진잠·대정", "유성구", "원내동 교촌동 대정동 용계동"),
+    ("seonhwa", "선화·은행", "중구", "선화동 은행동"),
+    ("daeheung", "대흥·대사", "중구", "대흥동 대사동"),
+    ("mokdong", "목동·중촌", "중구", "목동 중촌동"),
+    ("yongdu", "용두·오류", "중구", "용두동 오류동"),
+    ("munhwa", "문화", "중구", "문화동"),
+    ("taepyeong", "태평·유천", "중구", "태평동 유천동"),
+    ("sanseong", "산성·사정", "중구", "산성동 사정동 안영동"),
+    ("busa", "부사·석교", "중구", "부사동 문창동 석교동 호동"),
+    ("okgye", "옥계", "중구", "옥계동"),
+    ("daejeonstation", "대전역·삼성", "동구", "삼성동 원동 중동 정동 소제동 신안동"),
+    ("yongjeon", "용전·홍도", "동구", "용전동 홍도동"),
+    ("gayang", "가양·성남", "동구", "가양동 성남동"),
+    ("daedong", "대동·자양", "동구", "대동 자양동"),
+    ("yongun", "용운", "동구", "용운동"),
+    ("panam", "판암", "동구", "판암동"),
+    ("sinheung", "신흥·천동", "동구", "신흥동 천동 인동 효동"),
+    ("gao", "가오·대성", "동구", "가오동 대성동"),
+    ("nangwol", "낭월", "동구", "낭월동"),
+    ("ojeong", "오정·대화", "대덕구", "오정동 대화동"),
+    ("jungni", "중리·법동", "대덕구", "중리동 법동"),
+    ("songchon", "송촌·비래", "대덕구", "송촌동 비래동"),
+    ("hoedeok", "회덕", "대덕구", "읍내동 와동 연축동 신대동"),
+    ("sintanjin", "신탄진·석봉", "대덕구", "신탄진동 석봉동 덕암동 평촌동 상서동"),
+    ("moksang", "목상", "대덕구", "목상동 신일동"),
 ]
-
-
-def download_seoul_rent_zip() -> None:
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
-    if SEOUL_RENT_ZIP.exists() and SEOUL_RENT_ZIP.stat().st_size > 1_000_000:
-        return
-
-    payload = urllib.parse.urlencode({"infId": "OA-21276", "seq": "40", "infSeq": "3"}).encode()
-    request = urllib.request.Request(SEOUL_RENT_URL, data=payload, method="POST")
-    with urllib.request.urlopen(request, timeout=120) as response:
-        SEOUL_RENT_ZIP.write_bytes(response.read())
-
-
-def read_rent_rows():
-    with zipfile.ZipFile(SEOUL_RENT_ZIP) as archive:
-        names = archive.namelist()
-        if not names:
-            raise RuntimeError("서울 전월세 ZIP 안에 CSV 파일이 없습니다.")
-        with archive.open(names[0]) as raw:
-            text = (line.decode("cp949") for line in raw)
-            reader = csv.DictReader(text)
-            for row in reader:
-                yield row
 
 
 def to_float(value: str) -> float | None:
@@ -185,7 +85,7 @@ def to_float(value: str) -> float | None:
 
 def median(values: list[float]) -> float:
     if not values:
-        return 0
+        raise ValueError("중앙값을 낼 거래가 없는 생활권이 있습니다. 0만원으로 저장하지 않게 멈춥니다.")
     return round(statistics.median(values), 1)
 
 
@@ -196,50 +96,42 @@ def contract_month(value: str) -> str:
     return text
 
 
-def compact_rent_example(row: dict, *, dong: str, area: float, deposit: float, monthly: float) -> dict:
+def compact_rent_example(row: dict, kind: str, *, dong: str, area: float, deposit: float, monthly: float) -> dict:
     return {
-        "contractMonth": contract_month(row.get("계약일", "")),
+        "contractMonth": contract_month(row.get("계약년월", "")),
         "dong": dong,
         "rentType": row.get("전월세구분") or "",
         "areaM2": round(area, 1),
         "deposit10k": round(deposit),
         "monthlyRent10k": round(monthly),
-        "buildingUse": row.get("건물용도") or "",
+        "buildingUse": kind,
         "floor": row.get("층") or "",
     }
 
 
-def build_rent_index() -> dict:
-    index: dict[tuple[str, str], dict[str, list[float] | list[dict] | int]] = {}
-    district_index: dict[str, dict[str, list[float] | list[dict] | int]] = {}
-
-    for row in read_rent_rows():
-        district = row.get("자치구명", "")
-        dong = row.get("법정동명", "")
-        rent_type = row.get("전월세구분")
-        area = to_float(row.get("임대면적"))
-        deposit = to_float(row.get("보증금(만원)"))
-        monthly = to_float(row.get("임대료(만원)"))
-        if not district or not dong or area is None or deposit is None or monthly is None:
-            continue
-        if area < 15 or area > 85:
-            continue
-
-        example = compact_rent_example(row, dong=dong, area=area, deposit=deposit, monthly=monthly)
-        for target in (
-            index.setdefault((district, dong), {"monthly": [], "deposit": [], "jeonse": [], "examples": [], "count": 0}),
-            district_index.setdefault(district, {"monthly": [], "deposit": [], "jeonse": [], "examples": [], "count": 0}),
-        ):
-            target["count"] = int(target["count"]) + 1
-            if rent_type == "월세" and monthly > 0:
+def build_rent_index() -> dict[tuple[str, str], dict]:
+    """(구, 법정동)별 15~85㎡ 거래. 단독다가구는 전용면적 대신 계약면적만 공개된다."""
+    index: dict[tuple[str, str], dict] = {}
+    for code, kind in RENT_KINDS.items():
+        for row in rent_rows(code):
+            _, district, dong = row["시군구"].split()[:3]
+            area = to_float(row.get("전용면적(㎡)") or row.get("계약면적(㎡)"))
+            deposit = to_float(row["보증금(만원)"])
+            monthly = to_float(row["월세금(만원)"])
+            if area is None or deposit is None or monthly is None or not 15 <= area <= 85:
+                continue
+            target = index.setdefault((district, dong), {"monthly": [], "deposit": [], "jeonse": [], "examples": [], "count": 0})
+            target["count"] += 1
+            # 보증금이 월세 240개월치를 넘으면 준전세다(한국부동산원 구분). 월세 중앙값에 섞으면 용산동이 월 11만원으로 보인다.
+            if row["전월세구분"] == "월세" and monthly > 0 and deposit <= 240 * monthly:
                 target["monthly"].append(monthly)
                 target["deposit"].append(deposit)
-            elif rent_type == "전세" and deposit > 0:
+            elif row["전월세구분"] == "전세" and deposit > 0:
                 target["jeonse"].append(deposit)
-            if len(target["examples"]) < MAX_RENT_EXAMPLES_PER_BUCKET:
-                target["examples"].append(example)
-
-    return {"dong": index, "district": district_index}
+            else:
+                continue  # 중앙값에서 뺀 거래는 예시로도 보여주지 않는다.
+            target["examples"].append(compact_rent_example(row, kind, dong=dong, area=area, deposit=deposit, monthly=monthly))
+    return index
 
 
 def select_rent_examples(rows: list[dict], rent_monthly: float, jeonse: float, limit: int = 4) -> list[dict]:
@@ -289,148 +181,118 @@ def select_rent_examples(rows: list[dict], rent_monthly: float, jeonse: float, l
     return unique
 
 
-def build_areas() -> list[dict]:
-    download_seoul_rent_zip()
+def rail_stations(stores: list[dict]) -> list[dict]:
+    """대전 도시철도·철도역 좌표. 구·동은 가까운 상가 30곳에서 가장 많은 법정동으로 적는다."""
+    points = [((float(row["위도"]), float(row["경도"])), f"{CITY} {row['시군구명']} {row['법정동명']}") for row in stores]
+    stations = {}
+    for item in osm("osm-places.json"):
+        tags = item["tags"]
+        if tags.get("railway") != "station":
+            continue
+        name = tags["name"] if tags["name"].endswith("역") else tags["name"] + "역"
+        point = position(item)
+        nearby = sorted(points, key=lambda entry: meters(entry[0], point))[:30]
+        address = statistics.mode(entry[1] for entry in nearby)
+        stations.setdefault(name, {"name": name, "address": address, "lat": round(point[0], 6), "lng": round(point[1], 6)})
+    return sorted(stations.values(), key=lambda item: item["name"])
+
+
+def build_dataset() -> tuple[list[dict], list[dict]]:
     rent_index = build_rent_index()
+    stores = store_rows()
+    facilities = load_facilities(stores, Locator(stores))
+    stations = rail_stations(stores)
+    homes: dict[tuple[str, str], list[dict]] = {}
+    for home in json.loads(APARTMENTS_PATH.read_text(encoding="utf-8"))["apartments"]:
+        homes.setdefault((home["district"], home["dong"]), []).append(home)
+    covered = [(district, dong) for _, _, district, dongs in AREA_DEFINITIONS for dong in dongs.split()]
+    if len(covered) != len(set(covered)) or set(homes) - set(covered):
+        raise ValueError(f"생활권에 없거나 겹치는 법정동: {set(homes) - set(covered)}")
 
     areas = []
-    for area_def in AREA_DEFINITIONS:
-        rows = []
-        matched_dongs = []
-        for dong in area_def["rentDongs"]:
-            data = rent_index["dong"].get((area_def["rentDistrict"], dong))
-            if data:
-                rows.append(data)
-                matched_dongs.append(dong)
-        fallback_used = False
-        if not rows:
-            district_data = rent_index["district"].get(area_def["rentDistrict"])
-            if district_data:
-                rows.append(district_data)
-                fallback_used = True
-
-        monthly_pool = [value for data in rows for value in data["monthly"]]
-        deposit_pool = [value for data in rows for value in data["deposit"]]
-        jeonse_pool = [value for data in rows for value in data["jeonse"]]
-        matched_records = sum(int(data["count"]) for data in rows)
-
-        rent_monthly = median(monthly_pool)
-        deposit = median(deposit_pool)
-        jeonse = median(jeonse_pool)
-        transit_score = min(98, 68 + area_def["lineCount"] * 6)
+    for area_id, name, district, dongs in AREA_DEFINITIONS:
+        dongs = dongs.split()
+        # 넓은 동에서 작은 단지가 몰린 쪽으로 치우치지 않게, 사람이 사는 곳(세대수)으로 가중한 중심을 쓴다.
+        members = [home for dong in dongs for home in homes.get((district, dong), ())]
+        weights = [max(1, home["households"]) for home in members]
+        lat, lng = (statistics.fmean((home[key] for home in members), weights) for key in ("lat", "lng"))
+        area_def = {"lat": lat, "lng": lng}
+        rows = [rent_index[(district, dong)] for dong in dongs if (district, dong) in rent_index]
+        rent_monthly = median([value for data in rows for value in data["monthly"]])
+        jeonse = median([value for data in rows for value in data["jeonse"]])
+        station = min(stations, key=lambda item: meters((item["lat"], item["lng"]), (lat, lng)))
+        station_distance = round(meters((station["lat"], station["lng"]), (lat, lng)))
         commute_minutes, commute_evidence = build_commute_minutes(area_def)
-        soc_metrics = build_soc_metrics(area_def)
-        service_score = soc_metrics["score"]
-        safety_env_metrics = build_safety_env_metrics(area_def, soc_metrics)
-        safety_score = safety_env_metrics["safetyScore"]
-        carbon_score = safety_env_metrics["environmentScore"]
+        soc = build_soc_metrics(area_def, facilities)
+        safety_env = build_safety_env_metrics(area_def, soc, facilities)
         rent_examples = select_rent_examples(rows, rent_monthly, jeonse)
-        data_readiness = 94 if not fallback_used else 88
-        if commute_evidence["commuteProvider"] == "odsay" and not commute_evidence["fallbackUsed"]:
-            data_readiness += 2
-        if soc_metrics["facilityRecords"] >= 3:
-            data_readiness += 1
-        if safety_env_metrics["facilityRecords"] >= 2:
-            data_readiness += 1
-
         areas.append(
             {
-                "id": area_def["id"],
-                "name": area_def["name"],
-                "district": area_def["district"],
-                "lat": area_def["lat"],
-                "lng": area_def["lng"],
-                "station": area_def["station"],
+                "id": area_id,
+                "name": name,
+                "district": f"대전 {district}",
+                "address": f"{CITY} {district} {dongs[0]}",
+                "lat": round(lat, 6),
+                "lng": round(lng, 6),
+                "station": station["name"],
+                "stationDistanceMeters": station_distance,
                 "rentMonthly10k": rent_monthly,
-                "deposit10k": deposit,
+                "deposit10k": median([value for data in rows for value in data["deposit"]]),
                 "jeonse10k": jeonse,
-                "transitScore": transit_score,
-                "serviceScore": min(100, service_score),
-                "socScore": min(100, service_score),
-                "safetyScore": min(100, safety_score),
-                "carbonScore": min(100, carbon_score),
-                "dataReadiness": min(100, data_readiness),
+                "serviceScore": soc["score"],
                 "commuteMinutes": commute_minutes,
-                "socSummary": {
-                    "radiusMeters": soc_metrics["radiusMeters"],
-                    "counts": soc_metrics["counts"],
-                    "nearestFacilities": soc_metrics["nearestFacilities"],
-                    "facilityRecords": soc_metrics["facilityRecords"],
-                    "sampleFacilities": soc_metrics["sampleFacilities"],
-                },
-                "safetyEnvSummary": {
-                    "radiusMeters": safety_env_metrics["radiusMeters"],
-                    "counts": safety_env_metrics["counts"],
-                    "nearestFacilities": safety_env_metrics["nearestFacilities"],
-                    "airStation": safety_env_metrics["airStation"],
-                    "airQualityScore": safety_env_metrics["airQualityScore"],
-                    "greenScore": safety_env_metrics["greenScore"],
-                    "nightSafetyIndex": safety_env_metrics["nightSafetyIndex"],
-                    "facilityRecords": safety_env_metrics["facilityRecords"],
-                    "sampleFacilities": safety_env_metrics["sampleFacilities"],
-                },
+                "socSummary": {key: soc[key] for key in ("radiusMeters", "counts", "nearestFacilities", "facilityRecords", "sampleFacilities")},
+                "safetyEnvSummary": {key: value for key, value in safety_env.items() if key not in {"source", "mode"}},
                 "rentExamples": rent_examples,
-                "recommendedFor": area_def["recommendedFor"],
-                "insight": area_def["insight"],
                 "evidence": {
-                    "rentSource": "서울시 부동산 전월세가 정보 2025 파일",
-                    "rentDistrict": area_def["rentDistrict"],
-                    "rentDongs": matched_dongs or area_def["rentDongs"],
-                    "matchedRentRecords": matched_records,
+                    "rentSource": f"국토교통부 실거래가 공개시스템 전월세 {RENT_YEAR}년",
+                    "rentDistrict": district,
+                    "rentDongs": dongs,
+                    "matchedRentRecords": sum(int(data["count"]) for data in rows),
                     "rentExampleCount": len(rent_examples),
-                    "rentExamplePrivacy": "공개 전월세 파일에서 상세 지번·건물명은 제외하고 계약월·법정동·면적·보증금·월세·건물용도만 표시",
-                    "fallbackUsed": fallback_used,
-                    "rentFallbackUsed": fallback_used,
-                    "stationCoordinateSource": "서울시 역사마스터 정보 및 공개 좌표 검증",
+                    "rentExamplePrivacy": "공개 전월세 파일에서 지번·건물명·도로명은 빼고 계약월·법정동·면적·보증금·월세·주택유형만 표시",
+                    "rentFallbackUsed": False,
+                    "centerSource": "생활권 법정동에 있는 아파트 단지 좌표의 세대수 가중 평균",
                     "commuteSource": commute_evidence["commuteSource"],
                     "commuteMode": commute_evidence["commuteMode"],
                     "commuteProvider": commute_evidence["commuteProvider"],
                     "commuteFallbackUsed": commute_evidence["fallbackUsed"],
                     "commuteFallbackDestinations": commute_evidence["fallbackDestinations"],
                     "commuteApiKeyEnv": commute_evidence["apiKeyEnv"],
-                    "commuteErrors": commute_evidence.get("errors", {}),
-                    "socSource": soc_metrics["source"],
-                    "socMode": soc_metrics["mode"],
-                    "socRadiusMeters": soc_metrics["radiusMeters"],
-                    "socCounts": soc_metrics["counts"],
-                    "socNearestFacilities": soc_metrics["nearestFacilities"],
-                    "socFacilityRecords": soc_metrics["facilityRecords"],
-                    "safetyEnvSource": safety_env_metrics["source"],
-                    "safetyEnvMode": safety_env_metrics["mode"],
-                    "safetyEnvRadiusMeters": safety_env_metrics["radiusMeters"],
-                    "safetyEnvCounts": safety_env_metrics["counts"],
-                    "safetyEnvNearestFacilities": safety_env_metrics["nearestFacilities"],
-                    "safetyEnvFacilityRecords": safety_env_metrics["facilityRecords"],
-                    "airStation": safety_env_metrics["airStation"],
+                    "commuteErrors": commute_evidence["errors"],
+                    "socSource": soc["source"],
+                    "socMode": soc["mode"],
+                    "socRadiusMeters": soc["radiusMeters"],
+                    "socCounts": soc["counts"],
+                    "safetyEnvSource": safety_env["source"],
+                    "safetyEnvMode": safety_env["mode"],
+                    "safetyEnvRadiusMeters": safety_env["radiusMeters"],
+                    "safetyEnvCounts": safety_env["counts"],
                 },
             }
         )
-    return areas
+    return areas, stations
 
 
 def main() -> None:
-    areas = build_areas()
-    source_meta = adapter_source_meta()
+    areas, stations = build_dataset()
     payload = {
         "meta": {
             "generatedAt": datetime.now(timezone.utc).isoformat(),
-            "scope": "서울 주요 환승·업무 생활권 MVP",
-            "housingSource": {
-                "name": "서울시 부동산 전월세가 정보",
-                "year": 2025,
-                "url": "https://data.seoul.go.kr/dataList/OA-21276/S/1/datasetView.do",
-            },
-            "stationSource": {
-                "name": "서울시 역사마스터 정보",
-                "url": "https://data.seoul.go.kr/dataList/OA-21232/S/1/datasetView.do",
-            },
-            **source_meta,
-            "note": "주거비는 2025년 서울시 전월세 전체 파일에서 15~85㎡ 거래를 생활권 법정동 기준으로 집계한 중앙값입니다. 통근시간은 대중교통 경로 API 어댑터가 우선이며, API 키가 없으면 MVP 테이블로 폴백합니다. 생활 SOC는 병원·학교·공원 좌표 반경 집계 기반입니다. 안전·환경은 치안시설·CCTV 집계점·도시대기 측정망·공원 접근성 스냅샷을 결합합니다.",
+            "scope": f"대전광역시 5개 구 {len(areas)}개 생활권",
+            "housingSource": {"name": "국토교통부 실거래가 공개시스템 전월세", "year": RENT_YEAR, "url": RENT_URL},
+            "stationSource": {"name": "© OpenStreetMap contributors (ODbL)", "url": "https://www.openstreetmap.org/copyright"},
+            **adapter_source_meta(),
+            "note": (f"주거비는 {RENT_YEAR}년 대전 전월세 신고 자료에서 아파트·연립다세대·단독다가구·오피스텔의 15~85㎡ 거래를 생활권 법정동별로 "
+                     "모은 중앙값입니다. 공공임대 거래도 포함되고, 보증금이 월세 240개월치를 넘는 준전세는 월세 중앙값에서 뺐습니다. 통근시간은 경로 API 키가 없으면 직선거리 추정값입니다. "
+                     "생활시설은 병원급 의료기관, 초·중·고, 공원 좌표를 반경으로 집계했습니다. CCTV와 대기질은 대전 자료를 연결하지 않아 비워 둡니다."),
         },
         "areas": areas,
+        "stations": stations,
     }
     OUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"wrote {OUT} ({len(areas)} areas)")
+    print(f"wrote {OUT.name} ({len(areas)} areas, {len(stations)} stations, "
+          f"{sum(area['evidence']['matchedRentRecords'] for area in areas):,} rent records)")
 
 
 if __name__ == "__main__":

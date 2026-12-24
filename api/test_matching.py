@@ -3,12 +3,13 @@ import copy
 import unittest
 from unittest.mock import patch
 import movevalue_api as api
+import property_model
 
 AREA = {
     "id": "test", "name": "기준 생활권", "lat": 37.5, "lng": 127,
     "rentMonthly10k": 80, "jeonse10k": 32000,
     "socSummary": {"radiusMeters": 1600, "nearestFacilities": {
-        "hospital": {"distanceMeters": 160}, "school": {"distanceMeters": 1280, "name": "서울중학교"},
+        "hospital": {"distanceMeters": 160}, "school": {"distanceMeters": 1280, "name": "예시중학교"},
         "park": {"distanceMeters": 800},
     }},
 }
@@ -21,14 +22,24 @@ def query(**kwargs):
 class MatchingTest(unittest.TestCase):
     @patch.object(api, "search_locations_with_kakao", return_value=[])
     def test_station_fallback_is_scoped_and_usable_without_keys(self, _search):
-        for station in ("강남역", "서울역", "공덕역"):
+        for station in ("대전역", "시청역", "유성온천역"):
             choices = api.location_suggestions_response({"query": [station]})["suggestions"]
             self.assertTrue(choices[0]["selectable"])
             self.assertIn(station, choices[0]["label"])
             self.assertEqual(choices[0]["source"], "local_station")
             api.validate_destination_scope(choices[0]["label"], choices[0]["address"])
-        self.assertTrue(api.seoul_dong_parts("서울시 강남구 역삼동")["ok"])
-        self.assertFalse(api.seoul_dong_parts("대전시 서구 둔산동")["ok"])
+        self.assertTrue(api.daejeon_dong_parts("대전시 서구 둔산동")["ok"])
+        self.assertFalse(api.daejeon_dong_parts("부산시 서구 동대신동")["ok"])
+
+    def test_address_parts_on_every_complex(self):
+        """'유성구 구암동'의 구, '도안동로'·'변동중로'의 동을 잘못 읽지 않는다. 실제 단지 주소 전체로 확인한다."""
+        for home in api.load_apartment_dataset()[0]["apartments"]:
+            for text in (f"{home['address']} ({home['dong']})", f"대전 {home['district']} {home['dong']} {home['jibun']}"):
+                parts = api.daejeon_dong_parts(text)
+                self.assertEqual((parts["district"], parts["dong"]), (home["district"], home["dong"]), text)
+            parts = api.daejeon_dong_parts(home["address"])
+            self.assertTrue(parts["ok"], home["address"])
+            self.assertEqual(parts["dong"], "", home["address"])
 
     def test_transport_changes_weight_and_minutes(self):
         car, bus = query(), query(commuteMode="transit")
@@ -72,9 +83,9 @@ class MatchingTest(unittest.TestCase):
 
     def test_distant_area_and_unmatched_dong_do_not_substitute_evidence(self):
         home = {"id": "a", "name": "멀리 있는 단지", "lat": 37.65, "lng": 127,
-                "district": "강남구", "dong": "역삼동"}
+                "district": "서구", "dong": "둔산동"}
         with patch.object(api, "nearest_living_area", return_value=AREA):
-            sparse = api.score_apartment(home, query(), {("다른구", "역삼동"): AREA})
+            sparse = api.score_apartment(home, query(), {("다른구", "둔산동"): AREA})
             self.assertIsNone(sparse["matchBudget10k"])
             self.assertIsNone(sparse["adjusted"]["service"])
             self.assertIsNone(sparse["adjusted"]["safety"])
@@ -86,7 +97,7 @@ class MatchingTest(unittest.TestCase):
             self.assertEqual(nearby["socSummary"], AREA["socSummary"])
             only_commute = query(costWeight=0, serviceWeight=0, safetyWeight=0)
             self.assertEqual(api.score_apartment(home, only_commute, {})["matchCoverage"], 100)
-            matched = api.score_apartment(home, query(), {("강남구", "역삼동"): AREA})
+            matched = api.score_apartment(home, query(), {("서구", "둔산동"): AREA})
             self.assertEqual(matched["matchBudget10k"], 80)
             self.assertEqual(matched["matchCoverage"], 70)
 
@@ -115,6 +126,37 @@ class MatchingTest(unittest.TestCase):
                     self.assertEqual(response["meta"]["returned"], min(10, 23-offset))
                     ids.extend(item["id"] for item in response["results"])
                 self.assertCountEqual(ids, [a["id"] for a in homes])
+
+    def test_known_names_resolve_to_their_own_place(self):
+        known = api.known_locations()
+        expected = {**api.DESTINATIONS, **{item["name"]: item for item in api.load_dataset()["stations"]}}
+        for name, place in expected.items():  # 생활권 id·대표역 이름과 겹쳐도 제 위치로 풀려야 한다.
+            found = api.resolve_location(name, known)
+            self.assertEqual((found["lat"], found["lng"]), (place["lat"], place["lng"]), name)
+
+    def test_missing_source_values_stay_missing(self):
+        detail = api.property_detail_response({"id": ["30170100011669"]})["detail"]
+        self.assertEqual((detail["parkingCount"], detail["grossFloorAreaM2"], detail["areaOptions"]), (None, None, []))
+
+    def test_detail_prices_use_the_real_median_of_the_home_dong(self):
+        areas = api.price_area_index(api.load_dataset()["areas"])
+        for home in api.load_apartment_dataset()[0]["apartments"]:
+            market = property_model.estimate_market(home, property_model.price_living_area(home))
+            self.assertEqual(market["surroundingAverageJeonse10k"], round(areas[(home["district"], home["dong"])]["jeonse10k"]), home["name"])
+
+    def test_monthly_medians_exclude_near_jeonse_contracts(self):
+        for area in api.load_dataset()["areas"]:  # 보증금이 월세 240개월치를 넘으면 준전세다.
+            self.assertLessEqual(area["deposit10k"], 240 * area["rentMonthly10k"], area["name"])
+
+    def test_suggestions_do_not_turn_other_cities_into_daejeon(self):
+        def labels(text):
+            return [item["label"] for item in api.hierarchical_local_location_suggestions(text, 5)]
+        for text in ("대구 중구 대흥동", "대구 동구 신천동", "부산 동구", "강동구", "서울 중구"):
+            self.assertEqual(labels(text), [], text)
+        self.assertEqual(labels("대전 서구 둔산동"), ["서구 둔산동"])
+        self.assertEqual(labels("대전광역시 동구 천동"), ["동구 천동"])
+        self.assertEqual(labels("유성구")[0], "대전시 유성구")
+        self.assertIn("서구 둔산동", labels("서구 둔"))
 
 
 if __name__ == "__main__":

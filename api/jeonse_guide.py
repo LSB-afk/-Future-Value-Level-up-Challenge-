@@ -33,17 +33,19 @@ SMALL_TENANT = {
 SMALL_TENANT_BASIS = "최우선변제: 주택임대차보호법 시행령 제10·11조 (2023.2.21 개정값, 현행). 적용 금액은 선순위 담보물권 설정일 기준"
 OVERCROWDED_CITIES = ("인천", "의정부", "구리", "하남", "고양", "수원", "성남", "안양", "부천", "광명", "과천",
                       "의왕", "군포", "시흥", "남양주", "세종", "용인", "화성", "김포")
-METRO_CITIES = ("부산", "대구", "광주광역시", "대전", "울산", "안산", "광주시", "파주", "이천", "평택")
+METROPOLITAN_CITIES = ("부산", "대구", "광주광역시", "대전", "울산")
+METRO_TIER_CITIES = ("안산", "광주시", "파주", "이천", "평택")
 
 # 낙찰가율 기본값 (지지옥션 집계, 언론 보도). 평균이라 개별 집은 더 낮을 수 있어 사용자가 바꿀 수 있게 한다.
 # 서울 아파트 2026 누적 97.5%(조선비즈 2026.11.5·한국경제 2026.10.20), 빌라 서울 77.0%·경기 60.9%·인천 60.4%(2026.1~9, 비즈N 2026.10.25).
-# 서울 밖 아파트는 공개 통계를 찾지 못해 85%로 둔다.
+# 대전 아파트는 2026.10 79.0%(84건)·11월 83.1%(89건)의 건수 가중 평균 81%(충남일보 2026.12.7). 대전 빌라는 공개 통계를 찾지 못해 60%로 둔다.
+# 그 밖의 지역 아파트는 85%로 둔다.
 AUCTION_RATE_PCT = {
-    "apartment": {"seoul": 97, "default": 85},
+    "apartment": {"seoul": 97, "daejeon": 81, "default": 85},
     "other": {"seoul": 77, "default": 60},
 }
 AUCTION_COST_PCT = 1.0  # 경매 집행비용, 낙찰가 대비 가정
-AUCTION_BASIS = "낙찰가율: 서울 아파트 97%·서울 빌라 77%·경기·인천 빌라 약 60% (지지옥션 2026 집계 보도) — 평균값이라 직접 조정 가능"
+AUCTION_BASIS = "낙찰가율: 대전 아파트 81%(지지옥션 2026년 10~11월 보도 평균)·서울 아파트 97%·서울 빌라 77%·그 밖의 빌라 60%(경기·인천 보도값, 대전 통계 미확인) — 평균값이라 직접 조정 가능"
 
 # HUG 전세보증금반환보증 가입 요건 (2023.5.1 이후)
 HUG_DEPOSIT_CAP10K = {"capital": 70000, "other": 50000}  # 수도권 7억, 그 외 5억
@@ -68,7 +70,7 @@ LINKS = {
     "hf": ("HF 전세지킴보증", "https://www.hf.go.kr/ko/sub02/sub02_05_01.do"),
     "sgi": ("SGI서울보증 전세금보장신용보험", "https://m.sgic.co.kr/biz/cmw/index.html?p=CMWPRD030101F01"),
     "ecourt": ("대법원 전자소송(임차권등기명령)", "https://ecfs.scourt.go.kr"),
-    "seoulHousing": ("서울 주거안심종합센터", "https://housing.seoul.go.kr/site/main/content/sh04_050100"),
+    "daejeonYouth": ("대전시 청년 주거계약 안심서비스", "https://www.daejeon.go.kr/drh/depart/board/boardNormalView.do?boardId=cit_0001&menuSeq=986&ntatcSeq=1446151473"),
 }
 
 
@@ -115,12 +117,15 @@ def link(key: str) -> dict:
 
 
 def region_of(address: str) -> str:
-    text = str(address or "")
-    if "서울" in text:
+    text = str(address or "").strip()
+    # 시·도 이름은 맨 앞에서만 본다. '전남 담양군 대전면'은 대전이 아니다.
+    if text.startswith("서울"):
         return "seoul"
+    if text.startswith(METROPOLITAN_CITIES):
+        return "metro"
     if any(city in text for city in OVERCROWDED_CITIES):
         return "overcrowded"
-    if any(city in text for city in METRO_CITIES):
+    if any(city in text for city in METRO_TIER_CITIES):
         return "metro"
     return "other"
 
@@ -262,7 +267,7 @@ def repayment(inp: dict, ltv: dict) -> dict:
     auction = inp.get("auction") or {}
     region = region_of(prop.get("address"))
     table = AUCTION_RATE_PCT["apartment" if housing == "apartment" else "other"]
-    rate = _num(auction.get("ratePct")) or table.get(region, table["default"])
+    rate = _num(auction.get("ratePct")) or table.get("daejeon" if str(prop.get("address") or "").strip().startswith("대전") else region, table["default"])
     sale = price * rate / 100
     pool = sale
     steps = []
@@ -454,10 +459,10 @@ def guarantees(inp: dict, ltv: dict, checks_by_id: dict) -> dict:
         {"name": center.get("name") or "전세피해 및 예방지원센터",
          "what": (f"{center.get('address', '')} · {center.get('phone', '')} · {center.get('days', '')}".strip(" ·")
                   or "전국 8개소, 계약 전 안전계약 상담"),
-         "link": {"label": "상담 예약", "url": center.get("reserveUrl") or LINKS["khug"][1]}},
+         "link": {"label": "상담 예약 안내", "url": center.get("reserveUrl") or LINKS["khug"][1]}},
         {"name": "반환보증 보증료 지원", "what": "보증금 3억 원 이하·소득 기준 충족 시 최대 40만 원 (청년·신혼부부 전액, 그 외 90%), 정부24 상시 신청",
          "link": link("gov24Fee")},
-        {"name": "서울 주거안심종합센터 · 안심계약 도움", "what": "25개 구 센터 상담, 1인가구 계약 동행 · ☎ 1600-3456", "link": link("seoulHousing")},
+        {"name": "대전시 청년 주거계약 안심서비스", "what": "공적장부 확인·전월세 계약 상담·집 보러 갈 때 동행(2024년 시행 공고 기준, 현재 운영은 전화 확인) · ☎ 042-270-6471", "link": link("daejeonYouth")},
     ]
     return {"status": status, "statusLabel": status_label, "blockers": blockers, "unknowns": unknowns,
             "hugMax10k": hug["max10k"], "hugBasis": hug["basis"], "products": products, "programs": programs,
@@ -552,6 +557,11 @@ if __name__ == "__main__":
     assert gs["status"] == "unlikely"  # 보증금 3억 > 가입선 2.35억
     small = repayment({**inp, "property": {**inp["property"]}}, {**ltv, "deposit10k": 15000})
     assert small["steps"][1]["label"].startswith("최우선변제") and small["steps"][1]["paid10k"] == 5500
+    dj = {**inp, "property": {"housingType": "apartment", "address": "대전광역시 서구 둔산동"}}
+    r = repayment(dj, {**ltv, "deposit10k": 8000})  # 대전 아파트 낙찰 81%, 광역시 최우선변제 2,800만
+    assert r["ratePct"] == 81 and r["steps"][1]["paid10k"] == 2800, r
+    assert [region_of(x) for x in ("대전 서구", "전라남도 담양군 대전면", "경기도 광주시", "경기도 수원시", "서울특별시 중구")] == [
+        "metro", "other", "metro", "overcrowded", "seoul"]
     a = aftercare({"schedule": {"contractDate": "2026-11-10", "moveInDate": "2026-12-20"}})
     ends = {i["id"]: i["date"] for i in a["items"]}
     assert ends["end"] == "2028-12-20" and ends["renewClose"] == "2028-10-20"
