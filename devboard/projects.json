@@ -1,0 +1,44 @@
+{
+  "note": "admins는 처음부터 관리자인 사람의 GitHub 커밋 이름. words는 그 프로젝트를 볼 권한이 없는 사람에게 가릴 낱말. areas는 위에서부터 처음 맞는 규칙을 쓴다. 저장소 밖 파일은 ../로 시작한다. generated는 줄 수에서 빼는 자동 생성 파일. roots는 이 PC에서 대화를 읽을 폴더(없는 폴더는 건너뜀).",
+  "admins": ["JaeHong-Jang", "Lee seung bo"],
+  "projects": [
+    {
+      "id": "fithome",
+      "name": "핏홈",
+      "color": "#3a50c0",
+      "words": "핏[\\s_-]*홈|fit[\\s_-]*home|move[\\s_-]*value|future[\\s_-]*value[\\s_-]*level",
+      "repo": "https://github.com/LSB-afk/-Future-Value-Level-up-Challenge-",
+      "roots": ["/mnt/c/Users/User/Desktop/대학교/3학년/창업[전세사기 및 부동산]"],
+      "areas": [
+        ["test", "시험·평가", "^api/(test_|eval_|rag_benchmark)|^scripts/(check_|verify_)"],
+        ["agent", "AI Agent·RAG", "^api/(agent_|answer_check|jeonse_knowledge)|knowledge"],
+        ["jeonse", "전세 판정·서류", "^api/(jeonse_|deposit_priority|document_|registry_|building_|evidence_|identity_|precontract_)|^app/(report|doc-report|landlord|identity-|verdict)"],
+        ["ui", "화면·지도·매칭", "^app/|^(app\\.js|styles\\.css|index\\.html)$"],
+        ["server", "서버·외부 연동", "^api/|^requirements\\.txt$|^\\.env\\.example$"],
+        ["data", "데이터 구축", "^data/|^scripts/"],
+        ["tool", "팀 도구·기록", "^\\.\\./(orchestra|wiki|devboard|\\.claude)|^\\.claude/|^\\.gitignore$"],
+        ["docs", "문서·제출물", ".*"]
+      ],
+      "generated": "^app/vendor/|^data/.*\\.json$|^api/rag_benchmark\\.json$|(^|/)package-lock\\.json$|\\.(pdf|hwpx?|docx|png|jpg|svg)$"
+    },
+    {
+      "id": "realityview",
+      "name": "리얼리티뷰",
+      "color": "#3c9ccb",
+      "words": "리얼리티[\\s_-]*뷰|reality[\\s_-]*view",
+      "repo": "https://github.com/LSB-afk/realityview-ai",
+      "roots": ["/mnt/c/Users/User/Desktop/대학교/3학년/리얼리티뷰"],
+      "areas": [
+        ["test", "시험", "^tests/"],
+        ["screen", "운전 화면", "^realityview/(live|lab|chase)_assets/"],
+        ["live", "실시간 주행", "^realityview/(live_|local_server|stream|replay)"],
+        ["core", "인식·3D 복원", "^realityview/"],
+        ["research", "연구·실험", "^research/|^runs/|^\\.\\./research_notes/"],
+        ["data", "데이터·모델", "^data/"],
+        ["deck", "발표자료", "^\\.deck/|^presentation/"],
+        ["docs", "문서·설정", ".*"]
+      ],
+      "generated": "^runs/|^data/|^realityview/vendor/|^research/data/|(^|/)package-lock\\.json$|\\.(pdf|pptx|docx|png|jpg|svg|bin|zip|csv)$|^\\.deck/data\\.json$"
+    }
+  ]
+}
