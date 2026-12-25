@@ -467,10 +467,11 @@ AI_MIN_QUOTE = 4
 
 
 def add_ai_items(result: dict, text: str, answer: object) -> dict:
-    """AI가 찾은 조건 가운데 목록에 있고, 근거가 문장에 그대로 있고, 사용자가 거절하지 않은 것만 '선호'로 더한다.
+    """AI가 찾은 조건 가운데 목록에 있고, 근거가 규칙이 못 읽은 말에 그대로 있고, 사용자가 거절하지 않은 것만 '선호'로 더한다.
 
     필수는 사용자나 규칙만 정한다. 시험한 로컬 모델 3종 모두 '약을 자주 타러 가요'까지 필수로 답했고,
     '도서관이 꼭 가까워야 해요'를 독서실로 바꿔 답했다. 그래서 목록에 없는 시설을 말한 문장의 근거도 쓰지 않는다.
+    이미 읽은 말을 다시 해석해 카페를 넣은 적도 있어, 못 읽은 말(unread) 밖의 근거는 버린다.
     """
     known = {item["key"] for item in result["conditions"]} | set(result["blocked"])
     items = answer.get("items") if isinstance(answer, dict) else None
@@ -482,8 +483,8 @@ def add_ai_items(result: dict, text: str, answer: object) -> dict:
         key, quote = item.get("key"), str(item.get("quote") or "").strip()
         if not isinstance(key, str) or key not in BY_KEY or key in known:
             continue
-        tight = _tight(quote)
-        if len(_WHO.sub("", quote)) < AI_MIN_QUOTE or tight not in _tight(text):
+        tight = _tight(quote.strip(" .,!?"))
+        if len(_WHO.sub("", quote)) < AI_MIN_QUOTE or not any(tight in _tight(line) for line in result["unread"]):
             continue
         around = [part for part in clauses if tight in _tight(part) or _tight(part) in tight]
         if any(_REFUSE.search(part) or _OUTSIDE.search(part) for part in [quote, *around]):

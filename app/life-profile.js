@@ -121,7 +121,7 @@ const lifeProfile = (() => {
     return payload;
   }
 
-  // 규칙 결과를 바로 보여 준 뒤, AI가 있으면 규칙이 놓친 조건만 더한다.
+  // 규칙 결과를 바로 보여 준 뒤, AI가 있으면 규칙이 못 읽은 말에서만 조건을 더 찾는다.
   async function read() {
     const id = ++readId;
     const text = byId("lifeText").value;
@@ -138,8 +138,9 @@ const lifeProfile = (() => {
       changed();
       renderNotes(first, filled);
       byId("lifeRead").disabled = false;
-      status.textContent = engine ? "문맥을 더 살펴보고 있습니다. 기다리지 않고 추천을 받아도 됩니다." : "";
-      if (!engine) return;
+      const ask = engine && first.unread.length;
+      status.textContent = ask ? "문맥을 더 살펴보고 있습니다. 기다리지 않고 추천을 받아도 됩니다." : "";
+      if (!ask) return;
       const second = await request(text, engine).catch(() => first);
       if (id !== readId) return;
       const extra = second.conditions.filter((item) => !found.has(item.key) && !state.lifeConditions.some((row) => row.key === item.key));

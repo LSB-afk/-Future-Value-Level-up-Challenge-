@@ -917,12 +917,12 @@ def life_conditions_response() -> dict:
 
 
 def life_profile_response(payload: dict, engine=None) -> dict:
-    """POST /api/life-profile: 문장 → 조건 후보. 문장은 저장하지 않는다. AI가 실패하면 규칙 결과만 돌려준다."""
+    """POST /api/life-profile: 문장 → 조건 후보. 문장은 저장하지 않는다. AI에는 규칙이 못 읽은 말만 보내고, 실패하면 규칙 결과만 돌려준다."""
     text = life_profile.clean_text(payload.get("text"))
     result, used = life_profile.extract(text, life_places()), "rules"
-    if engine:
+    if engine and result["unread"]:
         try:
-            answer = engine.extract_json(life_profile.ai_prompt(), text, life_profile.AI_SCHEMA)
+            answer = engine.extract_json(life_profile.ai_prompt(), "\n".join(result["unread"]), life_profile.AI_SCHEMA)
             result, used = life_profile.add_ai_items(result, text, answer), "ai"
         except Exception as exc:  # noqa: BLE001 - AI는 보조라서 어떤 오류든 규칙 결과로 답한다.
             print(f"life-profile AI 정리 실패: {type(exc).__name__}", file=sys.stderr)

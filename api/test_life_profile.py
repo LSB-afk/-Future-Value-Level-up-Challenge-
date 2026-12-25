@@ -298,6 +298,18 @@ class LifeProfileTest(unittest.TestCase):
                                  ("편의점은 피하고 싶어요", "convenience", "편의점은 피하고 싶어요")):
             self.assertEqual(ai(text, key, quote), [], text)
 
+    def test_ai_only_sees_what_the_rules_could_not_read(self):
+        sent = []
+
+        def answer(_, text, __):
+            sent.append(text)
+            return {"items": [{"key": "cafe", "quote": "편의점은 꼭 가까워야 해요"}, {"key": "elevator", "quote": "무릎이 안 좋아서 오르내리기 힘들어요."}]}
+        result = api.life_profile_response({"text": "편의점은 꼭 가까워야 해요. 무릎이 안 좋아서 오르내리기 힘들어요."}, SimpleNamespace(extract_json=answer))
+        self.assertEqual(sent, ["무릎이 안 좋아서 오르내리기 힘들어요"])
+        self.assertEqual([(item["key"], item["source"]) for item in result["conditions"]], [("convenience", "rule"), ("elevator", "ai")])
+        self.assertEqual(api.life_profile_response({"text": "편의점은 꼭 가까워야 해요."}, SimpleNamespace(extract_json=answer))["engine"], "rules")
+        self.assertEqual(len(sent), 1)
+
     def test_browser_defaults_match_the_server(self):
         source = (Path(__file__).resolve().parents[1] / "app" / "life-profile.js").read_text(encoding="utf-8")
         found = re.findall(r'\["(\w+)", "([^"]+)", (\d+)\]', source)
